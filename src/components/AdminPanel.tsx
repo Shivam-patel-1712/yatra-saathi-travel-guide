@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Bot,
@@ -18,11 +18,19 @@ import {
   Copy,
   RefreshCcw,
   Download,
+  Upload,
   ShieldCheck,
   Menu,
   AlertTriangle,
   ThumbsUp,
   ThumbsDown,
+  Activity,
+  Lock,
+  Users,
+  Zap,
+  CalendarDays,
+  Heart,
+  Link2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,9 +44,11 @@ import {
   CartesianGrid,
 } from 'recharts';
 import {
+  ActivityEventType,
   AdminTab,
   AppSettings,
   AppState,
+  AutomationConfig,
   BotConfig,
   BotTone,
   CommunityTip,
@@ -49,11 +59,17 @@ import {
 import { calculateGroupBalances, formatMoney } from '../utils/contri';
 import { generateBotReply } from '../utils/aiEngine';
 import { MarkdownText } from './MarkdownText';
-import { buildAdminAccessLink, buildUserShareLink, copyText } from '../utils/share';
+import {
+  buildAdminAccessLink,
+  buildSyncUrl,
+  buildUserShareLink,
+  copyText,
+} from '../utils/share';
 
 interface AdminPanelProps {
   state: AppState;
   onExitToUser: () => void;
+  onLockAndExit: () => void;
   onOpenShareHub: () => void;
   onUpdateBotConfig: (patch: Partial<BotConfig>) => void;
   onUpsertKb: (entry: KnowledgeBaseEntry) => void;
@@ -61,6 +77,10 @@ interface AdminPanelProps {
   onIncrementKbHit: (id: string) => void;
   onAddChatLog: (log: AppState['chatLogs'][number]) => void;
   onDeleteChatLog: (id: string) => void;
+  onClearActivityFeed: () => void;
+  onUpdateAutomations: (patch: Partial<AutomationConfig>) => void;
+  onForceSyncNow: () => void;
+  onImportState: (incoming: Partial<AppState>) => void;
   onUpsertDestination: (d: Destination) => void;
   onDeleteDestination: (id: string) => void;
   onToggleFeaturedDest: (id: string) => void;
@@ -85,6 +105,7 @@ const IMAGE_PRESETS = [
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   state,
   onExitToUser,
+  onLockAndExit,
   onOpenShareHub,
   onUpdateBotConfig,
   onUpsertKb,
@@ -92,6 +113,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onIncrementKbHit,
   onAddChatLog,
   onDeleteChatLog,
+  onClearActivityFeed,
+  onUpdateAutomations,
+  onForceSyncNow,
+  onImportState,
   onUpsertDestination,
   onDeleteDestination,
   onToggleFeaturedDest,
@@ -104,6 +129,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [mobileMenu, setMobileMenu] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Activity stream filter
+  const [actFilter, setActFilter] = useState<'all' | ActivityEventType>('all');
+
+  // Expanded Contri group in Admin
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(
+    state.contriGroups[0]?.id || null
+  );
 
   // Bot Sandbox state
   const [sandboxInput, setSandboxInput] = useState('');
@@ -112,7 +146,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   >([
     {
       role: 'assistant',
-      content: 'Admin Test Sandbox ready! Edit bot tone, greeting, or Knowledge Base on the left and test any question live here.',
+      content:
+        'Admin Test Sandbox ready! Edit bot tone, greeting, or Knowledge Base on the left and test any question live here.',
     },
   ]);
   const [sandboxBusy, setSandboxBusy] = useState(false);
@@ -147,6 +182,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   );
 
   const pendingTipsCount = state.communityTips.filter((t) => t.status === 'pending').length;
+  const alertEventsCount = state.activityFeed.filter((e) => e.type === 'alert').length;
 
   const satisfactionPct = useMemo(() => {
     const rated = state.chatLogs.filter((l) => l.feedback === 'up' || l.feedback === 'down');
@@ -187,6 +223,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       query: q,
       responsePreview: res.message.content.slice(0, 120),
       detectedDestination: res.detectedDestination,
+      travelerName: 'Admin Sandbox',
       timestamp: new Date().toISOString(),
       feedback: null,
       flagged: Boolean(res.message.flagged),
@@ -232,7 +269,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       name: dName.trim(),
       region: dRegion.trim() || 'India',
       country: 'India',
-      tagline: dTagline.trim() || 'A curated escape added from the Yatra Saathi Admin Panel.',
+      tagline: dTagline.trim() || 'A curated escape added from the Yatra Saathi Admin Console.',
       description:
         dTagline.trim() ||
         `${dName.trim()} offers rich local flavor, scenic vistas, and easy weekend planning via Yatra Saathi.`,
@@ -245,7 +282,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       bestMonths: dMonths.trim() || 'Oct – Mar',
       image: dImage,
       featured: true,
-      highlights: [`Explore iconic viewpoints in ${dName.trim()}`, 'Local market & cafe trail', 'Golden hour photography walk'],
+      highlights: [
+        `Explore iconic viewpoints in ${dName.trim()}`,
+        'Local market & cafe trail',
+        'Golden hour photography walk',
+      ],
       foodMustTry: ['Signature regional thali', 'Local street snacks & chai'],
       gettingThere: `Reach ${dName.trim()} via nearest airport or express rail station.`,
       safetyTip: 'Confirm local taxi rates upfront and carry drinking water.',
@@ -279,7 +320,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setDRegion('');
     setDTagline('');
     setDGem('');
-    onNotify(`${dest.name} published to User Travel Guide & AI Bot!`);
+    onNotify(`${dest.name} published & synced to User Guide!`);
   };
 
   const handleExportBackup = () => {
@@ -287,10 +328,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `yatra-saathi-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `yatra-saathi-sync-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     onNotify('Full JSON backup exported!');
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as Partial<AppState>;
+        onImportState(parsed);
+        onNotify('Backup imported & synchronized across all tabs!');
+      } catch {
+        onNotify('Invalid JSON backup file.', 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const filteredLogs = state.chatLogs.filter((l) => {
@@ -302,24 +360,56 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return (
         l.query.toLowerCase().includes(q) ||
         l.responsePreview.toLowerCase().includes(q) ||
-        (l.detectedDestination || '').toLowerCase().includes(q)
+        (l.detectedDestination || '').toLowerCase().includes(q) ||
+        (l.travelerName || '').toLowerCase().includes(q)
       );
     }
     return true;
   });
 
+  const filteredActivity = state.activityFeed.filter(
+    (ev) => actFilter === 'all' || ev.type === actFilter
+  );
+
   const navItems: { id: AdminTab; label: string; icon: React.ElementType; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'activity', label: 'Live Sync & Trips', icon: Activity, badge: alertEventsCount || undefined },
     { id: 'bot', label: 'AI Bot Studio', icon: Bot },
-    { id: 'logs', label: 'Chat Logs', icon: MessageSquareText, badge: state.chatLogs.filter((l) => l.flagged).length || undefined },
+    {
+      id: 'logs',
+      label: 'Chat Logs',
+      icon: MessageSquareText,
+      badge: state.chatLogs.filter((l) => l.flagged).length || undefined,
+    },
     { id: 'destinations', label: 'Destinations', icon: MapPinned },
     { id: 'contri', label: 'Contri & Tips', icon: Wallet, badge: pendingTipsCount || undefined },
     { id: 'settings', label: 'Access & Share', icon: Settings },
   ];
 
+  const eventToneClass = (type: ActivityEventType) => {
+    switch (type) {
+      case 'alert':
+        return 'bg-red-50 text-red-700 ring-red-200';
+      case 'contri':
+        return 'bg-saffron-50 text-saffron-600 ring-saffron-200';
+      case 'trip':
+        return 'bg-tealbrand-50 text-tealbrand-700 ring-tealbrand-200';
+      case 'tip':
+        return 'bg-amber-50 text-amber-700 ring-amber-200';
+      case 'feedback':
+        return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
+      case 'bookmark':
+        return 'bg-pink-50 text-pink-700 ring-pink-200';
+      case 'sync':
+        return 'bg-sky-50 text-sky-700 ring-sky-200';
+      default:
+        return 'bg-sand-100 text-ink-600 ring-sand-200';
+    }
+  };
+
   return (
     <div className="flex min-h-screen bg-sand-50">
-      {/* Dark Midnight Teal Sidebar */}
+      {/* Obsidian Velvet Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-tealbrand-900 text-white transition-transform lg:static lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0 shadow-elevated' : '-translate-x-full'
@@ -327,13 +417,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-saffron-500 text-white shadow-sm">
+            <div className="btn-sunset flex h-9 w-9 items-center justify-center rounded-xl text-white">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
               <div className="font-display text-base font-bold leading-tight">Yatra Saathi</div>
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-saffron-400">
-                Admin Console
+              <div className="text-[10px] font-bold uppercase tracking-widest text-saffron-400">
+                Private Admin
               </div>
             </div>
           </div>
@@ -344,6 +434,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        <div className="mx-3 mt-3 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-[11px]">
+          <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            Live Sync Active
+          </div>
+          <div className="mt-0.5 text-[10px] text-white/65">
+            Last sync: {new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </div>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
@@ -360,7 +460,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 }}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
                   active
-                    ? 'bg-white/15 text-white shadow-sm'
+                    ? 'bg-white/15 text-white shadow-sm ring-1 ring-white/10'
                     : 'text-white/70 hover:bg-white/5 hover:text-white'
                 }`}
               >
@@ -382,9 +482,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <button
             type="button"
             onClick={onOpenShareHub}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-saffron-500 py-2.5 text-xs font-bold text-white transition hover:bg-saffron-600"
+            className="btn-sunset flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition"
           >
-            <Share2 className="h-3.5 w-3.5" /> Share App Links
+            <Share2 className="h-3.5 w-3.5" /> Share User App
           </button>
           <button
             type="button"
@@ -393,12 +493,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Switch to User App
           </button>
+          <button
+            type="button"
+            onClick={onLockAndExit}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold text-white/60 transition hover:text-saffron-400"
+          >
+            <Lock className="h-3 w-3" /> Lock &amp; Hide Console
+          </button>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-sand-200 bg-white/90 px-4 py-3 backdrop-blur sm:px-7">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-sand-200 bg-white/90 px-4 py-3 backdrop-blur-lg sm:px-7">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -408,11 +515,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <Menu className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-base font-bold capitalize text-ink-900">
+              <h1 className="text-base font-extrabold text-ink-900">
                 {navItems.find((n) => n.id === tab)?.label}
               </h1>
               <p className="text-[11px] text-ink-600">
-                Changes sync live with the User Travel Guide &amp; Saathi AI
+                All user actions sync automatically via BroadcastChannel &amp; live state store
               </p>
             </div>
           </div>
@@ -420,20 +527,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={async () => {
-                const ok = await copyText(buildUserShareLink('explore'));
-                if (ok) onNotify('User Travel Guide share link copied!');
+              onClick={() => {
+                onForceSyncNow();
+                onNotify('All user & admin data synchronized!');
               }}
-              className="hidden items-center gap-1.5 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs font-semibold text-ink-900 transition hover:bg-sand-100 sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs font-bold text-tealbrand-700 transition hover:bg-tealbrand-50 sm:inline-flex"
             >
-              <Copy className="h-3.5 w-3.5 text-tealbrand-700" /> Copy User Link
+              <RefreshCcw className="h-3.5 w-3.5" /> Sync Now
             </button>
             <button
               type="button"
-              onClick={onExitToUser}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-tealbrand-800"
+              onClick={onLockAndExit}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-tealbrand-800"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> User View
+              <Lock className="h-3.5 w-3.5 text-saffron-400" />
+              <span className="hidden sm:inline">Lock &amp; Exit</span>
             </button>
           </div>
         </header>
@@ -447,25 +555,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {
                     label: 'Destinations Live',
                     val: state.destinations.length,
-                    sub: `${state.destinations.filter((d) => d.featured).length} featured`,
-                    accent: 'text-tealbrand-800',
+                    sub: `${state.savedDestinationIds.length} bookmarked by users`,
+                    accent: 'text-tealbrand-700',
                   },
                   {
                     label: 'AI Satisfaction',
                     val: `${satisfactionPct}%`,
-                    sub: `${state.chatLogs.length} logged queries`,
-                    accent: 'text-emerald-700',
+                    sub: `${state.chatLogs.length} synced chat logs`,
+                    accent: 'text-emerald-600',
                   },
                   {
                     label: 'Contri Volume Tracked',
                     val: money(totalContriVolume),
-                    sub: `${state.contriGroups.length} active trip pools`,
-                    accent: 'text-saffron-600',
+                    sub: `${state.contriGroups.length} pools · ${state.trips.length} saved trips`,
+                    accent: 'text-saffron-500',
                   },
                   {
-                    label: 'Pending Tips Review',
-                    val: pendingTipsCount,
-                    sub: `${state.communityTips.filter((t) => t.status === 'approved').length} published`,
+                    label: 'Active Travelers',
+                    val: state.travelerProfiles.length,
+                    sub: `${pendingTipsCount} tips awaiting review`,
                     accent: 'text-ink-900',
                   },
                 ].map((k) => (
@@ -487,24 +595,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="grid gap-5 lg:grid-cols-2">
                 <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
                   <h3 className="text-sm font-bold text-ink-900">AI Travel Assistant Volume</h3>
-                  <p className="text-xs text-ink-600">Questions handled across the past week</p>
+                  <p className="text-xs text-ink-600">Synced questions handled across the past week</p>
                   <div className="mt-4 h-64">
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={chatVolumeSeries}>
                         <defs>
                           <linearGradient id="chatGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#0F4C5C" stopOpacity={0.3} />
-                            <stop offset="100%" stopColor="#0F4C5C" stopOpacity={0.02} />
+                            <stop offset="0%" stopColor="#4F46E5" stopOpacity={0.32} />
+                            <stop offset="100%" stopColor="#F43F5E" stopOpacity={0.03} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E6E0D6" />
-                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#5C6770' }} />
-                        <YAxis tick={{ fontSize: 11, fill: '#5C6770' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#DDE1EE" />
+                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#505574' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#505574' }} />
                         <Tooltip />
                         <Area
                           type="monotone"
                           dataKey="queries"
-                          stroke="#0F4C5C"
+                          stroke="#4F46E5"
                           strokeWidth={2.5}
                           fill="url(#chatGrad)"
                         />
@@ -515,7 +623,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                 <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
                   <h3 className="text-sm font-bold text-ink-900">Contri Pool Spend by Trip</h3>
-                  <p className="text-xs text-ink-600">Active group expenses currently tracked</p>
+                  <p className="text-xs text-ink-600">Live group expenses synced from user side</p>
                   <div className="mt-4 h-64">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
@@ -525,56 +633,305 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           Budget: g.budgetPool,
                         }))}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E6E0D6" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#5C6770' }} />
-                        <YAxis tick={{ fontSize: 11, fill: '#5C6770' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#DDE1EE" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#505574' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#505574' }} />
                         <Tooltip formatter={(val: number) => money(val)} />
-                        <Bar dataKey="Spent" fill="#E06D3B" radius={[6, 6, 0, 0]} />
-                        <Bar dataKey="Budget" fill="#D7EBEE" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="Spent" fill="#F43F5E" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="Budget" fill="#C7D2FE" radius={[6, 6, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
                 </div>
               </div>
 
-              {/* Quick Share Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-tealbrand-200 bg-tealbrand-50/70 p-5">
-                <div>
-                  <h3 className="text-sm font-bold text-tealbrand-900">
-                    Quick Access &amp; Shareable Links
-                  </h3>
-                  <p className="text-xs text-ink-600">
-                    Send the User Guide link to travelers or bookmark the direct Admin Console URL.
-                  </p>
+              {/* Latest Synced Events Preview */}
+              <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-ink-900">Latest Synced User Activity</h3>
+                    <p className="text-xs text-ink-600">
+                      Real-time feed of chats, trips, expenses, bookmarks &amp; tips
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('activity')}
+                    className="rounded-xl bg-tealbrand-50 px-3 py-1.5 text-xs font-bold text-tealbrand-700 hover:bg-tealbrand-100"
+                  >
+                    Open Live Sync →
+                  </button>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await copyText(buildUserShareLink('explore'));
-                      onNotify('User Guide link copied!');
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-tealbrand-800"
-                  >
-                    <Copy className="h-3.5 w-3.5" /> User Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await copyText(buildAdminAccessLink());
-                      onNotify('Admin Console link copied!');
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-ink-900 ring-1 ring-sand-300 hover:bg-sand-50"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" /> Admin Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenShareHub}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-saffron-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-saffron-600"
-                  >
-                    <Share2 className="h-3.5 w-3.5" /> QR Share Hub
-                  </button>
+                <div className="mt-4 space-y-2">
+                  {state.activityFeed.slice(0, 5).map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sand-50 px-4 py-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${eventToneClass(ev.type)}`}>
+                          {ev.type}
+                        </span>
+                        <span className="truncate font-bold text-ink-900">{ev.title}</span>
+                        <span className="hidden truncate text-ink-600 sm:inline">— {ev.detail}</span>
+                      </div>
+                      <span className="text-[10.5px] font-medium text-ink-400">
+                        {ev.actor} · {new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* LIVE SYNC, AUTOMATIONS & USER TRIPS TAB */}
+          {tab === 'activity' && (
+            <div className="space-y-6">
+              {/* Automation Controls */}
+              <div className="rounded-3xl border border-tealbrand-200 bg-gradient-to-br from-white via-tealbrand-50/40 to-saffron-50/30 p-5 shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-extrabold text-ink-900">
+                      <Zap className="h-4 w-4 text-saffron-500" />
+                      Sync Automations Engine
+                    </h3>
+                    <p className="text-xs text-ink-600">
+                      Automatically capture, sync, and flag every user submission inside Admin.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await copyText(buildSyncUrl(state));
+                        if (ok) onNotify('Cross-device Sync Link copied! Open it on another device to import.');
+                      }}
+                      className="btn-indigo inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> Copy Sync Link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onForceSyncNow();
+                        onNotify('Forced full sync across all open tabs!');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3.5 py-2 text-xs font-bold text-ink-900 hover:bg-sand-50"
+                    >
+                      <RefreshCcw className="h-3.5 w-3.5 text-tealbrand-700" /> Sync Now
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                  <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-white p-3.5 text-xs font-semibold shadow-sm ring-1 ring-sand-200">
+                    <span>Real-time Tab Auto-Sync</span>
+                    <input
+                      type="checkbox"
+                      checked={state.automations.autoSyncTabs}
+                      onChange={(e) => onUpdateAutomations({ autoSyncTabs: e.target.checked })}
+                      className="accent-tealbrand-500"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-white p-3.5 text-xs font-semibold shadow-sm ring-1 ring-sand-200">
+                    <span>Auto-Log Bookmarks</span>
+                    <input
+                      type="checkbox"
+                      checked={state.automations.autoLogBookmarks}
+                      onChange={(e) => onUpdateAutomations({ autoLogBookmarks: e.target.checked })}
+                      className="accent-tealbrand-500"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-white p-3.5 text-xs font-semibold shadow-sm ring-1 ring-sand-200">
+                    <span>Auto-Track Travelers</span>
+                    <input
+                      type="checkbox"
+                      checked={state.automations.autoTrackTravelers}
+                      onChange={(e) => onUpdateAutomations({ autoTrackTravelers: e.target.checked })}
+                      className="accent-tealbrand-500"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-white p-3.5 text-xs font-semibold shadow-sm ring-1 ring-sand-200">
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={state.automations.autoFlagHighExpense}
+                        onChange={(e) =>
+                          onUpdateAutomations({ autoFlagHighExpense: e.target.checked })
+                        }
+                        className="accent-saffron-500"
+                      />
+                      <span>Flag ≥</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1000}
+                      step={1000}
+                      value={state.automations.highExpenseThreshold}
+                      onChange={(e) =>
+                        onUpdateAutomations({
+                          highExpenseThreshold: Math.max(1000, Number(e.target.value) || 15000),
+                        })
+                      }
+                      className="tabular-nums w-24 rounded-lg border border-sand-200 bg-sand-50 px-2 py-1 text-right text-xs font-bold outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Activity Stream + Travelers */}
+              <div className="grid gap-6 xl:grid-cols-[1.35fr_0.85fr]">
+                <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-ink-900">
+                      Live Activity Stream ({filteredActivity.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearActivityFeed();
+                        onNotify('Activity feed cleared.', 'info');
+                      }}
+                      className="text-[11px] font-semibold text-ink-400 hover:text-red-600"
+                    >
+                      Clear Feed
+                    </button>
+                  </div>
+
+                  <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-1">
+                    {(['all', 'chat', 'contri', 'trip', 'tip', 'bookmark', 'alert', 'feedback'] as const).map(
+                      (f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setActFilter(f)}
+                          className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold capitalize transition ${
+                            actFilter === f
+                              ? 'bg-tealbrand-700 text-white'
+                              : 'bg-sand-100 text-ink-600 hover:text-ink-900'
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <div className="mt-4 max-h-[420px] space-y-2 overflow-y-auto pr-1">
+                    {filteredActivity.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-ink-400">
+                        No events captured for this filter yet.
+                      </p>
+                    ) : (
+                      filteredActivity.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="rounded-2xl border border-sand-200 bg-sand-50/70 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${eventToneClass(ev.type)}`}>
+                                {ev.type}
+                              </span>
+                              <span className="text-xs font-bold text-ink-900">{ev.title}</span>
+                            </div>
+                            <span className="shrink-0 text-[10px] text-ink-400">
+                              {new Date(ev.timestamp).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-ink-600">
+                            <strong className="text-tealbrand-700">{ev.actor}:</strong> {ev.detail}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Synced Traveler Profiles + Bookmarks */}
+                <div className="space-y-5">
+                  <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+                    <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink-900">
+                      <Users className="h-4 w-4 text-tealbrand-500" />
+                      Synced Travelers ({state.travelerProfiles.length})
+                    </h3>
+                    <div className="mt-3 space-y-2">
+                      {state.travelerProfiles.map((p) => (
+                        <div
+                          key={p.name}
+                          className="flex items-center justify-between rounded-2xl bg-sand-50 px-3.5 py-2.5 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-ink-900">{p.name}</div>
+                            <div className="text-[10.5px] text-ink-400">
+                              {p.favoriteDestination ? `Likes ${p.favoriteDestination} · ` : ''}
+                              {new Date(p.lastActive).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-tealbrand-50 px-2.5 py-0.5 text-[10.5px] font-bold text-tealbrand-700">
+                            {p.actionsCount} actions
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+                    <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink-900">
+                      <Heart className="h-4 w-4 text-saffron-500" />
+                      Bookmarked Destinations
+                    </h3>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {state.savedDestinationIds.length === 0 ? (
+                        <span className="text-xs text-ink-400">None bookmarked yet.</span>
+                      ) : (
+                        state.savedDestinationIds.map((id) => {
+                          const d = state.destinations.find((x) => x.id === id);
+                          return (
+                            <span
+                              key={id}
+                              className="rounded-full bg-saffron-50 px-3 py-1 text-xs font-bold text-saffron-600 ring-1 ring-saffron-200"
+                            >
+                              {d?.name || id}
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Synced User Trip Plans */}
+              <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink-900">
+                  <CalendarDays className="h-4 w-4 text-tealbrand-500" />
+                  Synced User Trip Plans ({state.trips.length})
+                </h3>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  {state.trips.map((t) => (
+                    <div
+                      key={t.id}
+                      className="rounded-2xl border border-sand-200 bg-sand-50 p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-ink-900">{t.title}</h4>
+                          <p className="text-xs text-ink-600">
+                            {t.destinationName} · {t.days} days · {t.travelers} pax · by{' '}
+                            <strong>{t.createdBy || 'Traveler'}</strong>
+                          </p>
+                        </div>
+                        <span className="tabular-nums rounded-xl bg-white px-2.5 py-1 text-xs font-extrabold text-tealbrand-700 ring-1 ring-sand-200">
+                          {money(t.budgetTarget)}
+                        </span>
+                      </div>
+                      <div className="mt-2.5 text-[11px] text-ink-600">
+                        {t.items.length} scheduled activities · Start: {t.startDate}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -584,12 +941,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {tab === 'bot' && (
             <div className="grid gap-6 xl:grid-cols-[1.2fr_0.9fr]">
               <div className="space-y-5">
-                <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card space-y-4">
+                <div className="space-y-4 rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-bold text-ink-900">Bot Persona &amp; Behavior</h3>
                       <p className="text-xs text-ink-600">
-                        Updates apply immediately to the User Chatbot &amp; Live Sandbox.
+                        Updates sync immediately to User Chatbot &amp; Live Sandbox.
                       </p>
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 rounded-full bg-sand-100 px-3 py-1.5 text-xs font-bold">
@@ -609,7 +966,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <input
                         value={state.botConfig.name}
                         onChange={(e) => onUpdateBotConfig({ name: e.target.value })}
-                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-sm font-semibold outline-none focus:border-tealbrand-600"
+                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-sm font-semibold outline-none focus:border-tealbrand-500"
                       />
                     </div>
                     <div>
@@ -617,7 +974,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <select
                         value={state.botConfig.tone}
                         onChange={(e) => onUpdateBotConfig({ tone: e.target.value as BotTone })}
-                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-600"
+                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-500"
                       >
                         <option value="friendly">Friendly &amp; Local Guide</option>
                         <option value="luxury">Luxury Concierge (higher budgets)</option>
@@ -632,7 +989,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         onChange={(e) =>
                           onUpdateBotConfig({ currency: e.target.value as 'INR' | 'USD' })
                         }
-                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-600"
+                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-500"
                       >
                         <option value="INR">Indian Rupee (₹ INR)</option>
                         <option value="USD">US Dollar ($ USD)</option>
@@ -647,7 +1004,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             detailLevel: e.target.value as BotConfig['detailLevel'],
                           })
                         }
-                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-600"
+                        className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-semibold outline-none focus:border-tealbrand-500"
                       >
                         <option value="short">Short</option>
                         <option value="balanced">Balanced</option>
@@ -664,7 +1021,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       rows={2}
                       value={state.botConfig.greeting}
                       onChange={(e) => onUpdateBotConfig({ greeting: e.target.value })}
-                      className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-600"
+                      className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-500"
                     />
                   </div>
 
@@ -676,7 +1033,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       placeholder="e.g. Heavy fog expected in Manali mornings this week — start early!"
                       value={state.botConfig.advisoryBanner}
                       onChange={(e) => onUpdateBotConfig({ advisoryBanner: e.target.value })}
-                      className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-600"
+                      className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-500"
                     />
                   </div>
 
@@ -688,7 +1045,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <input
                         value={blockedInput}
                         onChange={(e) => setBlockedInput(e.target.value)}
-                        className="flex-1 rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-600"
+                        className="flex-1 rounded-xl border border-sand-200 bg-sand-50 px-3.5 py-2 text-xs outline-none focus:border-tealbrand-500"
                       />
                       <button
                         type="button"
@@ -701,7 +1058,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           });
                           onNotify('Safety filter rules updated!');
                         }}
-                        className="rounded-xl bg-tealbrand-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-tealbrand-800"
+                        className="btn-indigo rounded-xl px-4 py-2 text-xs font-bold"
                       >
                         Apply
                       </button>
@@ -744,7 +1101,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-saffron-500 px-4 py-2 text-xs font-bold text-white hover:bg-saffron-600"
+                      className="btn-sunset inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
                     >
                       <Plus className="h-3.5 w-3.5" /> Add Knowledge Rule
                     </button>
@@ -787,12 +1144,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               {/* Embedded Live Admin Bot Test Sandbox */}
               <div className="flex h-[680px] flex-col overflow-hidden rounded-3xl border border-sand-200 bg-white shadow-card xl:sticky xl:top-20">
-                <div className="flex items-center justify-between bg-tealbrand-900 px-5 py-4 text-white">
+                <div className="flex items-center justify-between bg-gradient-to-r from-tealbrand-900 to-tealbrand-700 px-5 py-4 text-white">
                   <div className="flex items-center gap-2.5">
                     <Sparkles className="h-5 w-5 text-saffron-400" />
                     <div>
                       <h3 className="text-sm font-bold">Live Bot Test Sandbox</h3>
-                      <p className="text-[11px] text-white/70">
+                      <p className="text-[11px] text-white/75">
                         Testing <strong>{state.botConfig.name}</strong> ({state.botConfig.tone})
                       </p>
                     </div>
@@ -813,7 +1170,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </button>
                 </div>
 
-                <div className="flex-1 space-y-3 overflow-y-auto bg-sand-50/50 p-4">
+                <div className="flex-1 space-y-3 overflow-y-auto bg-sand-50/60 p-4">
                   {sandboxMsgs.map((m, idx) => (
                     <div
                       key={idx}
@@ -843,7 +1200,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       key={q}
                       type="button"
                       onClick={() => setSandboxInput(q)}
-                      className="rounded-full bg-sand-100 px-2.5 py-1 text-[10px] font-semibold text-ink-600 hover:bg-tealbrand-50 hover:text-tealbrand-800"
+                      className="rounded-full bg-sand-100 px-2.5 py-1 text-[10px] font-semibold text-ink-600 hover:bg-tealbrand-50 hover:text-tealbrand-700"
                     >
                       {q}
                     </button>
@@ -855,12 +1212,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     value={sandboxInput}
                     onChange={(e) => setSandboxInput(e.target.value)}
                     placeholder="Test a traveler message..."
-                    className="flex-1 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs outline-none focus:border-tealbrand-600"
+                    className="flex-1 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs outline-none focus:border-tealbrand-500"
                   />
                   <button
                     type="submit"
                     disabled={!sandboxInput.trim() || sandboxBusy}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-saffron-500 text-white hover:bg-saffron-600 disabled:opacity-40"
+                    className="btn-sunset flex h-9 w-9 items-center justify-center rounded-xl disabled:opacity-40"
                   >
                     <Send className="h-4 w-4" />
                   </button>
@@ -874,10 +1231,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <input
-                  placeholder="Search user queries or destinations..."
+                  placeholder="Search user queries, traveler names or destinations..."
                   value={logSearch}
                   onChange={(e) => setLogSearch(e.target.value)}
-                  className="w-full max-w-sm rounded-xl border border-sand-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-tealbrand-600"
+                  className="w-full max-w-sm rounded-xl border border-sand-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-tealbrand-500"
                 />
                 <div className="flex gap-1.5">
                   {(['all', 'flagged', 'up', 'down'] as const).map((f) => (
@@ -924,7 +1281,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </span>
                           )}
                           <span className="rounded-full bg-sand-100 px-2 py-0.5 text-[10px] font-semibold text-ink-600">
-                            {l.source}
+                            {l.travelerName || l.source}
                           </span>
                         </div>
                         <p className="line-clamp-2 text-xs text-ink-600">{l.responsePreview}</p>
@@ -965,7 +1322,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowDestForm((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-700 px-4 py-2 text-xs font-bold text-white hover:bg-tealbrand-800"
+                  className="btn-indigo inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
                 >
                   <Plus className="h-4 w-4" /> Add Destination
                 </button>
@@ -1033,7 +1390,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-saffron-500 py-2 text-xs font-bold text-white hover:bg-saffron-600"
+                    className="btn-sunset rounded-xl py-2 text-xs font-bold"
                   >
                     Publish Live
                   </button>
@@ -1067,7 +1424,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           }`}
                         >
                           <Star className={`h-3 w-3 ${d.featured ? 'fill-saffron-500' : ''}`} />
-                          {d.featured ? 'Popular' : 'Standard'}
+                          {d.featured ? 'Trending' : 'Standard'}
                         </button>
                         <button
                           type="button"
@@ -1087,30 +1444,69 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* CONTRI & COMMUNITY MODERATION TAB */}
+          {/* CONTRI & COMMUNITY MODERATION TAB (with Expense Drill-Down!) */}
           {tab === 'contri' && (
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
-                <h3 className="text-sm font-bold text-ink-900">Active Contri Groups</h3>
+                <h3 className="text-sm font-bold text-ink-900">
+                  Synced Contri Groups ({state.contriGroups.length})
+                </h3>
                 <div className="mt-4 space-y-3">
                   {state.contriGroups.map((g) => {
                     const stats = calculateGroupBalances(g);
+                    const expanded = expandedGroupId === g.id;
                     return (
-                      <div key={g.id} className="rounded-2xl border border-sand-200 bg-sand-50 p-4">
-                        <div className="flex items-center justify-between">
-                          <div className="font-bold text-ink-900">
-                            {g.emoji} {g.name}
+                      <div key={g.id} className="overflow-hidden rounded-2xl border border-sand-200 bg-sand-50">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedGroupId(expanded ? null : g.id)}
+                          className="flex w-full items-center justify-between p-4 text-left transition hover:bg-sand-100/60"
+                        >
+                          <div>
+                            <div className="font-bold text-ink-900">
+                              {g.emoji} {g.name}
+                            </div>
+                            <div className="mt-0.5 text-xs text-ink-600">
+                              {g.members.length} members · {g.expenses.length} expenses ·{' '}
+                              {stats.transfers.length === 0
+                                ? 'All settled'
+                                : `${stats.transfers.length} pending transfers`}
+                            </div>
                           </div>
-                          <span className="tabular-nums text-sm font-extrabold text-tealbrand-800">
+                          <span className="tabular-nums text-sm font-extrabold text-tealbrand-700">
                             {money(stats.totalSpent)}
                           </span>
-                        </div>
-                        <div className="mt-1 text-xs text-ink-600">
-                          {g.members.length} members · {g.expenses.length} expenses ·{' '}
-                          {stats.transfers.length === 0
-                            ? 'All settled'
-                            : `${stats.transfers.length} pending transfers`}
-                        </div>
+                        </button>
+                        {expanded && g.expenses.length > 0 && (
+                          <div className="space-y-1.5 border-t border-sand-200 bg-white p-3">
+                            {g.expenses.map((exp) => {
+                              const flagged =
+                                state.automations.autoFlagHighExpense &&
+                                exp.amount >= state.automations.highExpenseThreshold;
+                              return (
+                                <div
+                                  key={exp.id}
+                                  className="flex items-center justify-between rounded-xl bg-sand-50 px-3 py-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-semibold text-ink-900">{exp.title}</span>
+                                    {flagged && (
+                                      <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-[9.5px] font-bold text-red-700">
+                                        High Spend
+                                      </span>
+                                    )}
+                                    <div className="text-[10px] text-ink-400">
+                                      {exp.category} · {exp.date} · {exp.splitType}
+                                    </div>
+                                  </div>
+                                  <span className="tabular-nums font-bold text-ink-900">
+                                    {money(exp.amount)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1153,7 +1549,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             type="button"
                             onClick={() => {
                               onUpdateTipStatus(t.id, 'approved');
-                              onNotify('Tip approved & published!');
+                              onNotify('Tip approved & synced live!');
                             }}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
                           >
@@ -1191,28 +1587,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* SETTINGS & ACCESS TAB */}
+          {/* SETTINGS & PRIVATE ACCESS TAB */}
           {tab === 'settings' && (
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="space-y-4 rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
-                <h3 className="text-sm font-bold text-ink-900">Admin Access &amp; Moderation</h3>
+                <h3 className="text-sm font-bold text-ink-900">Private Admin Access &amp; Rules</h3>
+                <div className="rounded-2xl border border-tealbrand-200 bg-tealbrand-50 p-4 text-xs leading-relaxed text-ink-600">
+                  <div className="font-bold text-tealbrand-700">
+                    Admin Console is hidden from regular users. Access it anytime via:
+                  </div>
+                  <ul className="mt-2 space-y-1.5 list-disc pl-4">
+                    <li>
+                      <strong>Direct URL:</strong>{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-bold text-ink-900">/?mode=admin</code> or{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-bold text-ink-900">#admin</code>
+                    </li>
+                    <li>
+                      <strong>Keyboard shortcut:</strong>{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-bold text-ink-900">Ctrl + Shift + A</code>{' '}
+                      (Mac: <code className="rounded bg-white px-1.5 py-0.5 font-bold text-ink-900">Cmd + Shift + A</code>)
+                    </li>
+                    <li>
+                      <strong>Mobile gesture:</strong> Tap the <strong>Yatra Saathi</strong> logo{' '}
+                      <strong>5 times quickly</strong>
+                    </li>
+                  </ul>
+                </div>
+
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-ink-600">
-                    Admin Demo PIN
+                    Admin Passcode PIN
                   </label>
                   <input
                     value={state.settings.adminPin}
                     onChange={(e) => onUpdateSettings({ adminPin: e.target.value || '1234' })}
-                    className="w-40 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-bold tracking-widest outline-none focus:border-tealbrand-600"
+                    className="w-40 rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-bold tracking-widest outline-none focus:border-tealbrand-500"
                   />
                 </div>
                 <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-sand-50 px-4 py-3 text-xs font-semibold">
-                  <span>Require PIN when switching to Admin Panel</span>
+                  <span>Require PIN when unlocking Admin Console</span>
                   <input
                     type="checkbox"
                     checked={state.settings.requirePin}
                     onChange={(e) => onUpdateSettings({ requirePin: e.target.checked })}
-                    className="accent-tealbrand-700"
+                    className="accent-tealbrand-500"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-sand-50 px-4 py-3 text-xs font-semibold">
@@ -1220,8 +1638,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <input
                     type="checkbox"
                     checked={state.settings.autoApproveTips}
-                    onChange={(e) => onUpdateSettings({ autoApproveTips: e.target.checked })}
-                    className="accent-tealbrand-700"
+                    onChange={(e) => {
+                      onUpdateSettings({ autoApproveTips: e.target.checked });
+                      onUpdateAutomations({ autoApproveVerifiedTips: e.target.checked });
+                    }}
+                    className="accent-tealbrand-500"
                   />
                 </label>
                 <div>
@@ -1231,18 +1652,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <input
                     value={state.settings.defaultShareNote}
                     onChange={(e) => onUpdateSettings({ defaultShareNote: e.target.value })}
-                    className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs outline-none focus:border-tealbrand-600"
+                    className="w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs outline-none focus:border-tealbrand-500"
                   />
                 </div>
               </div>
 
               <div className="space-y-4 rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
-                <h3 className="text-sm font-bold text-ink-900">Direct Links &amp; Data Tools</h3>
+                <h3 className="text-sm font-bold text-ink-900">Private Links &amp; Backup Sync</h3>
                 <div className="space-y-2.5 text-xs">
                   <div className="rounded-2xl bg-sand-50 p-3">
-                    <div className="font-bold text-ink-900">User Travel Guide URL</div>
+                    <div className="font-bold text-ink-900">Public User Travel Guide URL</div>
                     <div className="mt-1 flex items-center gap-2">
-                      <code className="flex-1 truncate rounded bg-white px-2 py-1 text-tealbrand-800 ring-1 ring-sand-200">
+                      <code className="flex-1 truncate rounded bg-white px-2 py-1 text-tealbrand-700 ring-1 ring-sand-200">
                         {buildUserShareLink('explore')}
                       </code>
                       <button
@@ -1258,16 +1679,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   </div>
                   <div className="rounded-2xl bg-sand-50 p-3">
-                    <div className="font-bold text-ink-900">Admin Console URL</div>
+                    <div className="font-bold text-ink-900">Private Admin Console URL</div>
                     <div className="mt-1 flex items-center gap-2">
-                      <code className="flex-1 truncate rounded bg-white px-2 py-1 text-tealbrand-800 ring-1 ring-sand-200">
+                      <code className="flex-1 truncate rounded bg-white px-2 py-1 text-saffron-600 ring-1 ring-sand-200">
                         {buildAdminAccessLink()}
                       </code>
                       <button
                         type="button"
                         onClick={async () => {
                           await copyText(buildAdminAccessLink());
-                          onNotify('Admin URL copied!');
+                          onNotify('Private Admin URL copied!');
                         }}
                         className="rounded-lg bg-tealbrand-900 px-3 py-1.5 font-bold text-white"
                       >
@@ -1283,8 +1704,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onClick={handleExportBackup}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3.5 py-2 text-xs font-bold text-ink-900 hover:bg-sand-50"
                   >
-                    <Download className="h-3.5 w-3.5" /> Export Backup JSON
+                    <Download className="h-3.5 w-3.5" /> Export Backup
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-tealbrand-200 bg-tealbrand-50 px-3.5 py-2 text-xs font-bold text-tealbrand-700 hover:bg-tealbrand-100"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Import Backup
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    onChange={handleImportFile}
+                    className="hidden"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -1293,14 +1728,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700 hover:bg-red-100"
                   >
-                    <RefreshCcw className="h-3.5 w-3.5" /> Reset Demo Data
+                    <RefreshCcw className="h-3.5 w-3.5" /> Reset Demo
                   </button>
                 </div>
 
                 <div className="rounded-2xl border border-saffron-100 bg-saffron-50/70 p-3.5 text-[11px] leading-relaxed text-ink-600">
                   <strong className="text-saffron-600">Optional Live LLM API:</strong> The app ships
-                  with a fast built-in travel AI engine (no key required). You can optionally plug in
-                  your own Gemini API key in browser storage below:
+                  with an enhanced built-in travel AI engine (zero key required). Optionally plug in
+                  your own Gemini API key locally in this browser:
                   <label className="mt-2 flex items-center gap-2 font-semibold text-ink-900">
                     <input
                       type="checkbox"

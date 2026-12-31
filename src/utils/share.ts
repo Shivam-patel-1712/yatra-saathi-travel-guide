@@ -1,4 +1,4 @@
-import { ContriGroup, TripPlan } from '../types';
+import { AppState, ContriGroup, TripPlan } from '../types';
 
 export function getBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:5173';
@@ -43,6 +43,21 @@ export function buildContriShareLink(group: ContriGroup): string {
 export function buildTripShareLink(trip: TripPlan): string {
   const encoded = encodePayload(trip);
   return `${getBaseUrl()}?view=planner#shared-trip=${encoded}`;
+}
+
+export function buildSyncUrl(state: AppState): string {
+  const compact: Partial<AppState> = {
+    trips: state.trips,
+    contriGroups: state.contriGroups,
+    communityTips: state.communityTips,
+    chatLogs: state.chatLogs.slice(0, 60),
+    travelerProfiles: state.travelerProfiles,
+    activityFeed: state.activityFeed.slice(0, 50),
+    savedDestinationIds: state.savedDestinationIds,
+    botConfig: state.botConfig,
+    knowledgeBase: state.knowledgeBase,
+  };
+  return `${getBaseUrl()}?mode=admin#sync-state=${encodePayload(compact)}`;
 }
 
 export async function copyText(text: string): Promise<boolean> {

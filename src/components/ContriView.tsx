@@ -877,8 +877,8 @@ export const ContriView: React.FC<ContriViewProps> = ({
                       <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#5C6770' }} />
                       <YAxis tick={{ fontSize: 11, fill: '#5C6770' }} />
                       <Tooltip formatter={(val: number) => formatMoney(val, currency, usdRate)} />
-                      <Bar dataKey="Paid" fill="#0F4C5C" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="Share" fill="#E06D3B" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="Paid" fill="#312E81" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="Share" fill="#F43F5E" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

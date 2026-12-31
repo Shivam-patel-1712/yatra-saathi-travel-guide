@@ -15,6 +15,12 @@ import {
   Menu,
   X,
   ArrowUpRight,
+  Mic,
+  MicOff,
+  Volume2,
+  RefreshCw,
+  SlidersHorizontal,
+  UserCircle2,
 } from 'lucide-react';
 import {
   BotConfig,
@@ -34,32 +40,44 @@ interface ChatViewProps {
   destinations: Destination[];
   botConfig: BotConfig;
   knowledgeBase: KnowledgeBaseEntry[];
+  travelerName: string;
+  onChangeTravelerName: (name: string) => void;
   onSelectThread: (id: string) => void;
   onNewThread: () => void;
   onDeleteThread: (id: string) => void;
-  onSendMessage: (query: string, threadId?: string) => Promise<void>;
+  onSendMessage: (query: string, threadId?: string, variant?: number) => Promise<void>;
   isTyping: boolean;
   onFeedback: (threadId: string, msgId: string, fb: 'up' | 'down') => void;
   onOpenDestination: (d: Destination) => void;
   onSaveItineraryCard: (card: ChatCardAction) => void;
   onStartContriCard: (card: ChatCardAction) => void;
-  onNotify: (msg: string, tone?: 'success' | 'info') => void;
+  onNotify: (msg: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
 const STARTER_PROMPTS = [
   'Plan a 4 day Goa trip for 4 friends',
-  'Budget itinerary for Jaipur in ₹10,000',
+  'Suggest a romantic weekend getaway',
   'Compare Manali vs Ladakh',
-  'Best food in Varanasi',
+  'Must-try veg food in Jaipur',
   'Packing list for Kerala backwaters',
-  'How does the Contri system work?',
+  'Best budget trip under ₹10,000',
 ];
+
+function formatShortTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
 
 export const ChatView: React.FC<ChatViewProps> = ({
   threads,
   activeThreadId,
   destinations,
   botConfig,
+  travelerName,
+  onChangeTravelerName,
   onSelectThread,
   onNewThread,
   onDeleteThread,
@@ -73,14 +91,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   const [input, setInput] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(travelerName);
+  const [regenCount, setRegenCount] = useState(1);
+
+  // Quick interactive Trip Builder state
+  const [qbDest, setQbDest] = useState(destinations[0]?.name || 'Goa');
+  const [qbDays, setQbDays] = useState(4);
+  const [qbTravelers, setQbTravelers] = useState(4);
+  const [qbVibe, setQbVibe] = useState<'budget' | 'balanced' | 'luxury'>('balanced');
+
   const bottomRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const activeThread = threads.find((t) => t.id === activeThreadId) || threads[0];
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeThread?.messages.length, isTyping]);
+
+  useEffect(() => {
+    setNameDraft(travelerName);
+  }, [travelerName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +126,74 @@ export const ChatView: React.FC<ChatViewProps> = ({
     await onSendMessage(trimmed, activeThread?.id);
   };
 
+  const handleVoiceToggle = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) {
+      onNotify('Voice input is not supported in this browser — try Chrome or Edge.', 'info');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript;
+      if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onerror = () => {
+      setListening(false);
+      onNotify('Could not capture audio. Check microphone permission.', 'error');
+    };
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const handleReadAloud = (msg: ChatMessage) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      onNotify('Read-aloud is not available on this device.', 'info');
+      return;
+    }
+    if (speakingId === msg.id) {
+      window.speechSynthesis.cancel();
+      setSpeakingId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleanText = msg.content.replace(/[*`>#]/g, '').replace(/\n+/g, '. ');
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    utter.rate = 1.02;
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(msg.id);
+    window.speechSynthesis.speak(utter);
+  };
+
   const handleCopy = async (msg: ChatMessage) => {
     const ok = await copyText(msg.content);
     if (ok) {
@@ -97,6 +201,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
       onNotify('Reply copied!');
       setTimeout(() => setCopiedId(null), 1500);
     }
+  };
+
+  const handleCraftPlan = async () => {
+    const vibeLabel =
+      qbVibe === 'budget' ? 'budget-friendly ' : qbVibe === 'luxury' ? 'luxury ' : '';
+    const prompt = `Plan a ${vibeLabel}${qbDays} day ${qbDest} trip for ${qbTravelers} travelers with food and hidden gems`;
+    setShowBuilder(false);
+    await onSendMessage(prompt, activeThread?.id);
+  };
+
+  const handleRegenerateLast = async () => {
+    if (!activeThread || isTyping) return;
+    const lastUser = [...activeThread.messages].reverse().find((m) => m.role === 'user');
+    if (!lastUser) return;
+    setRegenCount((c) => c + 1);
+    await onSendMessage(lastUser.content, activeThread.id, regenCount);
   };
 
   const renderCard = (card: ChatCardAction, idx: number) => {
@@ -109,22 +229,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           key={idx}
           onClick={() => onOpenDestination(dest)}
-          className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-sand-200 bg-white p-2.5 shadow-sm transition hover:border-tealbrand-300"
+          className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-sand-200 bg-white p-2.5 shadow-sm transition hover:border-tealbrand-500/40 hover:shadow-card"
         >
           <img
             src={dest.image}
             alt={dest.name}
-            className="h-16 w-20 shrink-0 rounded-xl object-cover"
+            className="h-16 w-20 shrink-0 rounded-xl object-cover transition duration-300 group-hover:scale-105"
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <h4 className="truncate text-sm font-bold text-ink-900">{dest.name}</h4>
-              <ArrowUpRight className="h-4 w-4 shrink-0 text-ink-400 transition group-hover:text-tealbrand-700" />
+              <ArrowUpRight className="h-4 w-4 shrink-0 text-ink-400 transition group-hover:text-saffron-500" />
             </div>
             <p className="flex items-center gap-1 text-[11px] text-ink-600">
               <MapPin className="h-3 w-3 text-saffron-500" /> {dest.region} · {dest.idealDays} days
             </p>
-            <p className="tabular-nums mt-0.5 text-xs font-bold text-tealbrand-800">
+            <p className="tabular-nums mt-0.5 text-xs font-extrabold text-tealbrand-500">
               {formatMoney(dest.avgCostPerDay, botConfig.currency, botConfig.usdRate)} / day
             </p>
           </div>
@@ -136,21 +256,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return (
         <div
           key={idx}
-          className="rounded-2xl border border-tealbrand-200 bg-tealbrand-50/55 p-3.5"
+          className="rounded-2xl border border-tealbrand-200 bg-gradient-to-br from-tealbrand-50 via-white to-sand-50 p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="rounded-full bg-tealbrand-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                Itinerary Ready
+              <span className="rounded-full bg-tealbrand-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                Tailored Itinerary
               </span>
-              <h4 className="mt-1 text-sm font-bold text-ink-900">
+              <h4 className="mt-1.5 text-sm font-bold text-ink-900">
                 {card.title} · {card.travelers} Traveler{(card.travelers || 1) > 1 ? 's' : ''}
               </h4>
             </div>
             <button
               type="button"
               onClick={() => onSaveItineraryCard(card)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-tealbrand-800"
+              className="btn-indigo inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition"
             >
               <BookmarkPlus className="h-3.5 w-3.5" /> Save to Planner
             </button>
@@ -158,8 +278,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {card.itineraryItems && card.itineraryItems.length > 0 && (
             <div className="mt-3 grid gap-2 sm:grid-cols-3">
               {card.itineraryItems.slice(0, 3).map((d) => (
-                <div key={d.day} className="rounded-xl bg-white p-2.5 text-[11px] ring-1 ring-sand-200">
-                  <div className="font-bold text-tealbrand-800">Day {d.day}: {d.title}</div>
+                <div key={d.day} className="rounded-xl bg-white p-2.5 text-[11px] shadow-sm ring-1 ring-sand-200">
+                  <div className="font-bold text-tealbrand-700">Day {d.day}: {d.title}</div>
                   <p className="mt-1 line-clamp-2 text-ink-600">{d.morning}</p>
                 </div>
               ))}
@@ -174,14 +294,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return (
         <div
           key={idx}
-          className="rounded-2xl border border-saffron-200 bg-saffron-50/60 p-3.5"
+          className="rounded-2xl border border-saffron-200 bg-gradient-to-br from-saffron-50 via-white to-amber-50/50 p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="rounded-full bg-saffron-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              <span className="rounded-full bg-saffron-500 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
                 Group Budget Estimate
               </span>
-              <h4 className="tabular-nums mt-1 text-sm font-bold text-ink-900">
+              <h4 className="tabular-nums mt-1.5 text-sm font-bold text-ink-900">
                 {formatMoney(card.estimatedTotal || 0, botConfig.currency, botConfig.usdRate)} total
                 <span className="ml-1.5 text-xs font-medium text-ink-600">
                   ({card.days} days · {card.travelers} pax)
@@ -191,19 +311,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="button"
               onClick={() => onStartContriCard(card)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-saffron-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-saffron-600"
+              className="btn-sunset inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition"
             >
               <Wallet className="h-3.5 w-3.5" /> Start Contri Group
             </button>
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
             {[
               { label: 'Stay', v: split.stay },
               { label: 'Food', v: split.food },
               { label: 'Transport', v: split.transport },
               { label: 'Activities', v: split.activities },
             ].map((b) => (
-              <div key={b.label} className="rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-sand-200">
+              <div key={b.label} className="rounded-xl bg-white px-2.5 py-2 ring-1 ring-sand-200">
                 <div className="text-ink-400">{b.label}</div>
                 <div className="tabular-nums font-bold text-ink-900">
                   {formatMoney(b.v, botConfig.currency, botConfig.usdRate)}
@@ -218,10 +338,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <div className="relative flex h-[calc(100vh-140px)] min-h-[560px] overflow-hidden rounded-3xl border border-sand-200 bg-white shadow-card">
+    <div className="relative flex h-[calc(100vh-146px)] min-h-[580px] overflow-hidden rounded-[28px] border border-sand-200/90 bg-white shadow-card">
       {/* Thread Sidebar */}
       <aside
-        className={`absolute inset-y-0 left-0 z-20 flex w-64 shrink-0 flex-col border-r border-sand-200 bg-sand-50 transition-transform md:static md:translate-x-0 ${
+        className={`absolute inset-y-0 left-0 z-20 flex w-64 shrink-0 flex-col border-r border-sand-200 bg-sand-50/95 backdrop-blur transition-transform md:static md:translate-x-0 ${
           showSidebar ? 'translate-x-0 shadow-elevated' : '-translate-x-full'
         }`}
       >
@@ -232,7 +352,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onNewThread();
               setShowSidebar(false);
             }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-tealbrand-700 py-2.5 text-xs font-semibold text-white transition hover:bg-tealbrand-800"
+            className="btn-indigo flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition"
           >
             <Plus className="h-4 w-4" /> New Trip Chat
           </button>
@@ -245,9 +365,50 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </button>
         </div>
 
+        {/* Traveler Profile Badge (syncs to Admin!) */}
+        <div className="border-b border-sand-200/70 p-3">
+          {editingName ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onChangeTravelerName(nameDraft);
+                setEditingName(false);
+                onNotify('Traveler name updated & synced!');
+              }}
+              className="flex gap-1.5"
+            >
+              <input
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                autoFocus
+                placeholder="Your name"
+                className="min-w-0 flex-1 rounded-lg border border-sand-300 bg-white px-2.5 py-1 text-xs outline-none focus:border-tealbrand-500"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-tealbrand-700 px-2.5 py-1 text-[10px] font-bold text-white"
+              >
+                Save
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditingName(true)}
+              className="flex w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs ring-1 ring-sand-200 transition hover:ring-tealbrand-200"
+            >
+              <UserCircle2 className="h-4 w-4 shrink-0 text-tealbrand-500" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-bold text-ink-900">{travelerName}</div>
+                <div className="text-[10px] text-ink-400">Tap to personalize</div>
+              </div>
+            </button>
+          )}
+        </div>
+
         <div className="flex-1 space-y-1 overflow-y-auto p-3">
           <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-ink-400">
-            Recent Chats
+            Your Conversations
           </div>
           {threads.map((t) => {
             const active = t.id === activeThread?.id;
@@ -260,7 +421,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }}
                 className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   active
-                    ? 'bg-white text-tealbrand-800 shadow-sm ring-1 ring-sand-200'
+                    ? 'bg-white text-tealbrand-700 shadow-sm ring-1 ring-tealbrand-200'
                     : 'text-ink-600 hover:bg-sand-100 hover:text-ink-900'
                 }`}
               >
@@ -287,22 +448,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         <div className="border-t border-sand-200 p-3">
-          <div className="rounded-2xl bg-white p-3 ring-1 ring-sand-200">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-tealbrand-800">
-              <Sparkles className="h-3.5 w-3.5 text-saffron-500" />
-              Bot Mode: <span className="capitalize">{botConfig.tone}</span>
+          <div className="rounded-2xl bg-gradient-to-br from-tealbrand-700 to-tealbrand-900 p-3.5 text-white">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold">
+              <Sparkles className="h-3.5 w-3.5 text-saffron-400" />
+              Style: <span className="capitalize">{botConfig.tone}</span>
             </div>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-ink-600">
-              Configured live from the Admin Bot Studio. Changes update here immediately!
+            <p className="mt-1 text-[10.5px] leading-relaxed text-white/75">
+              I remember the place we&apos;re discussing — try follow-ups like <em>&ldquo;what about food?&rdquo;</em> or <em>&ldquo;pack list?&rdquo;</em>!
             </p>
           </div>
         </div>
       </aside>
 
-      {/* Chat Pane */}
+      {/* Main Chat Pane */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-sand-200 bg-white px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between border-b border-sand-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -312,43 +473,147 @@ export const ChatView: React.FC<ChatViewProps> = ({
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-tealbrand-700 to-tealbrand-900 text-white shadow-sm">
-              <Sparkles className="h-5 w-5 text-saffron-400" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-tealbrand-500 via-tealbrand-700 to-saffron-500 text-white shadow-indigoGlow">
+              <Sparkles className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-ink-900">{botConfig.name}</h2>
+                <h2 className="text-sm font-extrabold text-ink-900">{botConfig.name}</h2>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  {botConfig.maintenanceMode ? 'Maintenance' : 'Online'}
+                  {botConfig.maintenanceMode ? 'Paused' : 'Ready to chat'}
                 </span>
               </div>
               <p className="text-xs text-ink-600">{botConfig.tagline}</p>
             </div>
           </div>
 
-          <span className="hidden rounded-full bg-sand-100 px-3 py-1 text-[11px] font-semibold text-ink-600 sm:inline-block">
-            {botConfig.enableExternalApi && botConfig.externalApiKey
-              ? 'Live LLM Connected'
-              : 'Smart Built-in AI'}
-          </span>
+          <button
+            type="button"
+            onClick={() => setShowBuilder((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+              showBuilder
+                ? 'bg-saffron-500 text-white shadow-glow'
+                : 'border border-sand-200 bg-sand-50 text-tealbrand-700 hover:bg-tealbrand-50'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Quick Trip Builder</span>
+            <span className="sm:hidden">Builder</span>
+          </button>
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 space-y-5 overflow-y-auto bg-sand-50/40 px-4 py-5 sm:px-6">
-          {activeThread?.messages.map((m) => {
+        {/* Collapsible Interactive Quick Trip Builder */}
+        {showBuilder && (
+          <div className="animate-fadeUp border-b border-tealbrand-200/70 bg-gradient-to-r from-tealbrand-50 via-white to-saffron-50 px-4 py-3.5 sm:px-6">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-ink-600">
+                  Destination
+                </label>
+                <select
+                  value={qbDest}
+                  onChange={(e) => setQbDest(e.target.value)}
+                  className="rounded-xl border border-sand-200 bg-white px-3 py-2 text-xs font-bold text-ink-900 outline-none focus:border-tealbrand-500"
+                >
+                  {destinations.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-ink-600">
+                  Days
+                </label>
+                <div className="flex items-center rounded-xl border border-sand-200 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setQbDays((d) => Math.max(1, d - 1))}
+                    className="px-2.5 py-1.5 text-xs font-bold hover:text-saffron-500"
+                  >
+                    −
+                  </button>
+                  <span className="tabular-nums w-6 text-center text-xs font-bold">{qbDays}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQbDays((d) => Math.min(14, d + 1))}
+                    className="px-2.5 py-1.5 text-xs font-bold hover:text-saffron-500"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-ink-600">
+                  Travelers
+                </label>
+                <div className="flex items-center rounded-xl border border-sand-200 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setQbTravelers((t) => Math.max(1, t - 1))}
+                    className="px-2.5 py-1.5 text-xs font-bold hover:text-saffron-500"
+                  >
+                    −
+                  </button>
+                  <span className="tabular-nums w-6 text-center text-xs font-bold">{qbTravelers}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQbTravelers((t) => Math.min(16, t + 1))}
+                    className="px-2.5 py-1.5 text-xs font-bold hover:text-saffron-500"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-ink-600">
+                  Travel Vibe
+                </label>
+                <div className="flex rounded-xl border border-sand-200 bg-white p-0.5">
+                  {(['budget', 'balanced', 'luxury'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setQbVibe(v)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition ${
+                        qbVibe === v ? 'bg-tealbrand-700 text-white' : 'text-ink-600'
+                      }`}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCraftPlan}
+                disabled={isTyping}
+                className="btn-sunset ml-auto inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Craft My Plan
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Messages Stream */}
+        <div className="flex-1 space-y-5 overflow-y-auto bg-sand-50/55 px-4 py-5 sm:px-6">
+          {activeThread?.messages.map((m, idx) => {
             const isUser = m.role === 'user';
+            const isLastAssistant = !isUser && idx === activeThread.messages.length - 1;
             return (
               <div
                 key={m.id}
                 className={`animate-fadeUp flex ${isUser ? 'justify-end' : 'justify-start'}`}
               >
-                <div className={`max-w-[92%] sm:max-w-[82%] ${isUser ? '' : 'space-y-2.5'}`}>
+                <div className={`max-w-[92%] sm:max-w-[82%] ${isUser ? 'space-y-1 text-right' : 'space-y-2.5'}`}>
                   <div
                     className={`rounded-2xl px-4 py-3 text-sm ${
                       isUser
-                        ? 'rounded-tr-sm bg-tealbrand-700 text-white shadow-sm'
-                        : 'rounded-tl-sm border border-sand-200 bg-white text-ink-900 shadow-card'
+                        ? 'rounded-tr-sm bg-gradient-to-br from-tealbrand-700 to-tealbrand-500 text-left text-white shadow-indigoGlow'
+                        : 'rounded-tl-sm border border-sand-200 bg-white text-left text-ink-900 shadow-card'
                     }`}
                   >
                     {isUser ? (
@@ -358,16 +623,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
                   </div>
 
-                  {/* Rich Interactive Cards */}
+                  <div className={`text-[10px] font-medium text-ink-400 ${isUser ? 'pr-1' : 'pl-1 hidden'}`}>
+                    {formatShortTime(m.timestamp)}
+                  </div>
+
+                  {/* Interactive Action Cards */}
                   {!isUser && m.cards && m.cards.length > 0 && (
                     <div className="grid gap-2.5">
-                      {m.cards.map((c, idx) => renderCard(c, idx))}
+                      {m.cards.map((c, cIdx) => renderCard(c, cIdx))}
                     </div>
                   )}
 
-                  {/* Feedback & Copy */}
+                  {/* Rich Action Controls */}
                   {!isUser && (
-                    <div className="flex flex-wrap items-center gap-2 pl-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pl-1">
+                      <span className="mr-1 text-[10px] font-medium text-ink-400">
+                        {formatShortTime(m.timestamp)}
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleCopy(m)}
@@ -380,6 +652,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         )}
                         {copiedId === m.id ? 'Copied' : 'Copy'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReadAloud(m)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                          speakingId === m.id
+                            ? 'bg-tealbrand-50 text-tealbrand-700'
+                            : 'text-ink-400 hover:bg-sand-100 hover:text-ink-900'
+                        }`}
+                        title="Read reply aloud"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        {speakingId === m.id ? 'Stop' : 'Listen'}
+                      </button>
+                      {isLastAssistant && activeThread.messages.some((x) => x.role === 'user') && (
+                        <button
+                          type="button"
+                          onClick={handleRegenerateLast}
+                          disabled={isTyping}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-400 transition hover:bg-sand-100 hover:text-ink-900"
+                          title="Rephrase answer"
+                        >
+                          <RefreshCw className="h-3 w-3" /> Rephrase
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onFeedback(activeThread.id, m.id, 'up')}
@@ -400,19 +696,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             ? 'bg-red-50 text-red-600'
                             : 'text-ink-400 hover:bg-sand-100 hover:text-red-600'
                         }`}
-                        title="Not helpful"
+                        title="Could be better"
                       >
                         <ThumbsDown className="h-3.5 w-3.5" />
                       </button>
                       {m.matchedRule && (
-                        <span className="rounded-md bg-tealbrand-50 px-2 py-0.5 text-[10px] font-semibold text-tealbrand-700">
+                        <span className="rounded-md bg-tealbrand-50 px-2 py-0.5 text-[10px] font-bold text-tealbrand-700">
                           {m.matchedRule}
                         </span>
                       )}
                     </div>
                   )}
 
-                  {/* Suggested Follow-up Chips */}
+                  {/* Follow-up chips */}
                   {!isUser && m.suggestions && m.suggestions.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pl-1">
                       {m.suggestions.map((s) => (
@@ -421,7 +717,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           type="button"
                           onClick={() => onSendMessage(s, activeThread.id)}
                           disabled={isTyping}
-                          className="rounded-full border border-sand-200 bg-white px-3 py-1 text-[11px] font-semibold text-tealbrand-800 transition hover:border-tealbrand-400 hover:bg-tealbrand-50 disabled:opacity-50"
+                          className="rounded-full border border-tealbrand-200/80 bg-white px-3 py-1.5 text-[11px] font-semibold text-tealbrand-700 shadow-sm transition hover:-translate-y-0.5 hover:border-saffron-400 hover:bg-saffron-50 hover:text-saffron-600 disabled:opacity-50"
                         >
                           {s}
                         </button>
@@ -435,10 +731,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
           {isTyping && (
             <div className="flex justify-start">
-              <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-sand-200 bg-white px-4 py-3.5 shadow-card">
-                <span className="typing-dot h-2 w-2 rounded-full bg-tealbrand-600" />
-                <span className="typing-dot h-2 w-2 rounded-full bg-tealbrand-600" />
-                <span className="typing-dot h-2 w-2 rounded-full bg-tealbrand-600" />
+              <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm border border-sand-200 bg-white px-4 py-3 text-xs font-medium text-ink-600 shadow-card">
+                <span className="flex items-center gap-1">
+                  <span className="typing-dot h-2 w-2 rounded-full bg-tealbrand-500" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-saffron-500" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-amber-400" />
+                </span>
+                <span>{botConfig.name} is thinking…</span>
               </div>
             </div>
           )}
@@ -446,7 +745,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div ref={bottomRef} />
         </div>
 
-        {/* Prompt Suggestions Strip */}
+        {/* Starter Prompts Strip */}
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-sand-100 bg-white px-4 pt-2.5 pb-1 sm:px-6">
           {STARTER_PROMPTS.map((p) => (
             <button
@@ -454,29 +753,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={() => onSendMessage(p, activeThread?.id)}
               disabled={isTyping}
-              className="shrink-0 rounded-full bg-sand-100 px-3 py-1 text-[11px] font-medium text-ink-600 transition hover:bg-saffron-50 hover:text-saffron-600 disabled:opacity-50"
+              className="shrink-0 rounded-full bg-sand-100 px-3 py-1 text-[11px] font-semibold text-ink-600 transition hover:bg-saffron-50 hover:text-saffron-600 disabled:opacity-50"
             >
               {p}
             </button>
           ))}
         </div>
 
-        {/* Composer */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 bg-white px-4 py-3 sm:px-6"
-        >
+        {/* Composer with Voice Mic */}
+        <form onSubmit={handleSubmit} className="flex items-center gap-2 bg-white px-4 py-3 sm:px-6">
+          <button
+            type="button"
+            onClick={handleVoiceToggle}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition ${
+              listening
+                ? 'animate-pulse border-saffron-400 bg-saffron-500 text-white shadow-glow'
+                : 'border-sand-200 bg-sand-50 text-ink-600 hover:border-tealbrand-300 hover:text-tealbrand-700'
+            }`}
+            title={listening ? 'Stop listening' : 'Speak your question'}
+            aria-label="Voice input"
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask for itineraries, food spots, packing lists, budgets, or Contri help..."
-            className="flex-1 rounded-2xl border border-sand-200 bg-sand-50 px-4 py-3 text-sm text-ink-900 placeholder:text-ink-400 outline-none transition focus:border-tealbrand-600 focus:bg-white"
+            placeholder={
+              listening
+                ? 'Listening… speak your travel question'
+                : 'Ask naturally — e.g. "4 day Goa trip with friends", "veg food there?", "pack list?"'
+            }
+            className="flex-1 rounded-2xl border border-sand-200 bg-sand-50 px-4 py-3 text-sm text-ink-900 placeholder:text-ink-400 outline-none transition focus:border-tealbrand-500 focus:bg-white focus:ring-4 focus:ring-tealbrand-500/10"
           />
           <button
             type="submit"
             disabled={!input.trim() || isTyping}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-saffron-500 text-white shadow-sm transition hover:bg-saffron-600 disabled:opacity-45"
+            className="btn-sunset flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition disabled:opacity-45"
             aria-label="Send message"
           >
             <Send className="h-4 w-4" />

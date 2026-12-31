@@ -22,12 +22,12 @@ export interface SettlementTransfer {
 }
 
 export const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
-  Stay: '#0F4C5C',
-  Transport: '#E06D3B',
-  'Food & Drinks': '#E6A93C',
-  Activities: '#1B8A5A',
-  Shopping: '#7C5CBF',
-  Misc: '#6E7F8A',
+  Stay: '#312E81',
+  Transport: '#F43F5E',
+  'Food & Drinks': '#F59E0B',
+  Activities: '#10B981',
+  Shopping: '#7C3AED',
+  Misc: '#0EA5E9',
 };
 
 export function formatMoney(

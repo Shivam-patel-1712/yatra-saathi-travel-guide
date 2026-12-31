@@ -1,14 +1,14 @@
 import { AppState } from '../types';
 
 export const MEMBER_COLORS = [
-  '#0F4C5C',
-  '#E06D3B',
-  '#1B8A5A',
-  '#7C5CBF',
-  '#C88719',
-  '#2E6F9E',
-  '#C84343',
-  '#3A7D7C',
+  '#312E81',
+  '#F43F5E',
+  '#0EA5E9',
+  '#10B981',
+  '#F59E0B',
+  '#7C3AED',
+  '#EC4899',
+  '#14B8A6',
 ];
 
 export const SEED_STATE: AppState = {
@@ -793,12 +793,12 @@ export const SEED_STATE: AppState = {
     },
     {
       id: 'kb-4',
-      keywords: ['admin', 'control panel', 'share link'],
-      question: 'How do I access the Admin Panel or share this app?',
+      keywords: ['cheap flight', 'save money', 'train booking', 'tatkal', 'irctc'],
+      question: 'How can I save money on flights and trains?',
       answer:
-        'Tap **Admin Panel** in the top navigation bar (demo PIN `1234`, or 1-click Demo Access) — or open `/?mode=admin`. To share the user guide or a live trip split with friends, click **Share** in the top bar for instant copy links, QR code, and WhatsApp sharing!',
+        'Book domestic flights **4–6 weeks ahead** (mid-week departures are usually cheapest!) and use **Vande Bharat / Shatabdi** for scenic 4–8 hour hops like Delhi–Jaipur or Delhi–Varanasi. Splitting airport cabs via **Contri Split** also cuts per-person transit sharply.',
       active: true,
-      hits: 9,
+      hits: 14,
     },
   ],
 
@@ -848,10 +848,65 @@ export const SEED_STATE: AppState = {
   savedDestinationIds: ['goa', 'jaipur', 'kerala'],
   upvotedTipIds: ['tip-2'],
 
+  activeTravelerName: 'Traveler',
+  travelerProfiles: [
+    { name: 'Aarav', lastActive: '2026-12-30T16:40:00.000Z', actionsCount: 9, favoriteDestination: 'Goa' },
+    { name: 'Sneha Kulkarni', lastActive: '2026-12-29T14:20:00.000Z', actionsCount: 6, favoriteDestination: 'Goa' },
+    { name: 'Arjun Mehta', lastActive: '2026-12-28T11:10:00.000Z', actionsCount: 5, favoriteDestination: 'Jaipur' },
+    { name: 'Dev Patel', lastActive: '2026-12-30T09:50:00.000Z', actionsCount: 4, favoriteDestination: 'Manali' },
+  ],
+  activityFeed: [
+    {
+      id: 'act-1',
+      type: 'tip',
+      actor: 'Dev Patel',
+      title: 'New traveler tip awaiting review',
+      detail: 'Manali — "Leave before 7 AM for Atal Tunnel to beat return traffic"',
+      timestamp: '2026-12-30T09:50:00.000Z',
+      severity: 'warning',
+    },
+    {
+      id: 'act-2',
+      type: 'contri',
+      actor: 'Aarav',
+      title: 'Contri expense logged',
+      detail: 'Pool Villa Stay (₹18,000) in Goa Squad Escape',
+      timestamp: '2026-12-29T18:10:00.000Z',
+      severity: 'success',
+    },
+    {
+      id: 'act-3',
+      type: 'chat',
+      actor: 'Traveler',
+      title: 'AI Travel query answered',
+      detail: 'Asked about 4-day Goa trip for 5 friends',
+      timestamp: '2026-12-29T15:30:00.000Z',
+      severity: 'info',
+    },
+    {
+      id: 'act-4',
+      type: 'trip',
+      actor: 'Aarav',
+      title: 'Trip plan saved',
+      detail: 'Goa Squad New Year Escape (4 days · 5 travelers)',
+      timestamp: '2026-12-28T12:00:00.000Z',
+      severity: 'success',
+    },
+  ],
+  automations: {
+    autoSyncTabs: true,
+    autoFlagHighExpense: true,
+    highExpenseThreshold: 15000,
+    autoLogBookmarks: true,
+    autoApproveVerifiedTips: false,
+    autoTrackTravelers: true,
+  },
+  lastSyncedAt: '2026-12-31T10:00:00.000Z',
+
   settings: {
     adminPin: '1234',
     requirePin: true,
     autoApproveTips: false,
-    defaultShareNote: 'Check out our Yatra Saathi travel guide & live trip plan!',
+    defaultShareNote: 'Explore trips, chat with Saathi AI, and split bills with Yatra Saathi!',
   },
 };

@@ -1,6 +1,6 @@
 export type AppMode = 'user' | 'admin';
 export type UserTab = 'explore' | 'chat' | 'planner' | 'contri' | 'community';
-export type AdminTab = 'overview' | 'bot' | 'logs' | 'destinations' | 'contri' | 'settings';
+export type AdminTab = 'overview' | 'bot' | 'logs' | 'activity' | 'destinations' | 'contri' | 'settings';
 
 export type DestinationCategory =
   | 'Beach'
@@ -68,6 +68,7 @@ export interface TripPlan {
   budgetTarget: number;
   items: ItineraryItem[];
   linkedContriId?: string;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -210,11 +211,49 @@ export interface ChatLogEntry {
   query: string;
   responsePreview: string;
   detectedDestination?: string;
+  travelerName?: string;
   timestamp: string;
   feedback?: 'up' | 'down' | null;
   flagged: boolean;
   source: 'user' | 'admin-sandbox';
   matchedKb?: string;
+}
+
+export type ActivityEventType =
+  | 'chat'
+  | 'trip'
+  | 'contri'
+  | 'tip'
+  | 'bookmark'
+  | 'feedback'
+  | 'alert'
+  | 'admin'
+  | 'sync';
+
+export interface ActivityEvent {
+  id: string;
+  type: ActivityEventType;
+  actor: string;
+  title: string;
+  detail: string;
+  timestamp: string;
+  severity?: 'info' | 'success' | 'warning';
+}
+
+export interface TravelerProfile {
+  name: string;
+  lastActive: string;
+  actionsCount: number;
+  favoriteDestination?: string;
+}
+
+export interface AutomationConfig {
+  autoSyncTabs: boolean;
+  autoFlagHighExpense: boolean;
+  highExpenseThreshold: number;
+  autoLogBookmarks: boolean;
+  autoApproveVerifiedTips: boolean;
+  autoTrackTravelers: boolean;
 }
 
 export interface AppSettings {
@@ -236,5 +275,10 @@ export interface AppState {
   chatLogs: ChatLogEntry[];
   savedDestinationIds: string[];
   upvotedTipIds: string[];
+  activeTravelerName: string;
+  travelerProfiles: TravelerProfile[];
+  activityFeed: ActivityEvent[];
+  automations: AutomationConfig;
+  lastSyncedAt: string;
   settings: AppSettings;
 }

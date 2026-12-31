@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Compass,
   Sparkles,
@@ -6,11 +6,11 @@ import {
   Wallet,
   MessageCircleHeart,
   Share2,
-  ShieldCheck,
 } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import {
   AppMode,
+  AppState,
   ChatCardAction,
   ContriGroup,
   Destination,
@@ -48,6 +48,10 @@ export default function App() {
   const [isTyping, setIsTyping] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  // Secret multi-tap logo counter (5 rapid taps -> opens Admin Access!)
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
   const notify = useCallback((message: string, tone: 'success' | 'info' | 'error' = 'success') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, message, tone }]);
@@ -56,14 +60,40 @@ export default function App() {
     }, 3200);
   }, []);
 
-  // Handle shareable URL parameters & hash payloads on initial load
+  const openAdminGate = useCallback(() => {
+    if (adminUnlocked || !state.settings.requirePin) {
+      setAdminUnlocked(true);
+      setMode('admin');
+    } else {
+      setShowPinModal(true);
+    }
+  }, [adminUnlocked, state.settings.requirePin]);
+
+  // Secret keyboard shortcut: Ctrl+Shift+A (or Cmd+Shift+A)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        openAdminGate();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openAdminGate]);
+
+  // Handle discreet URL routes & share/sync payloads on initial load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlMode = params.get('mode');
     const urlView = params.get('view') as UserTab | null;
     const urlDest = params.get('dest');
+    const hash = window.location.hash;
 
-    if (urlMode === 'admin') {
+    if (
+      urlMode === 'admin' ||
+      hash === '#admin' ||
+      window.location.pathname.endsWith('/admin')
+    ) {
       if (state.settings.requirePin) {
         setShowPinModal(true);
       } else {
@@ -81,7 +111,6 @@ export default function App() {
       if (found) setSelectedDest(found);
     }
 
-    const hash = window.location.hash;
     if (hash.startsWith('#shared-contri=')) {
       const decoded = decodePayload<ContriGroup>(hash.slice('#shared-contri='.length));
       if (decoded && decoded.name && Array.isArray(decoded.members)) {
@@ -96,39 +125,54 @@ export default function App() {
         setUserTab('planner');
         notify(`Imported shared trip: ${decoded.title}!`);
       }
+    } else if (hash.startsWith('#sync-state=')) {
+      const decoded = decodePayload<Partial<AppState>>(hash.slice('#sync-state='.length));
+      if (decoded) {
+        store.importFullState(decoded);
+        window.history.replaceState(null, '', `${window.location.pathname}?mode=admin`);
+        notify('Synced data from link successfully!', 'success');
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleRequestAdmin = () => {
-    if (adminUnlocked || !state.settings.requirePin) {
-      setAdminUnlocked(true);
-      setMode('admin');
-    } else {
-      setShowPinModal(true);
+  const handleLogoClick = () => {
+    setUserTab('explore');
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      openAdminGate();
+      return;
     }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 2400);
   };
 
-  const handleSendChat = async (query: string, explicitThreadId?: string) => {
+  const handleSendChat = async (query: string, explicitThreadId?: string, variant?: number) => {
     const threadId = explicitThreadId || state.activeThreadId || store.createChatThread();
     const currentThread = state.chatThreads.find((t) => t.id === threadId);
+    const recentHistory = currentThread ? currentThread.messages.slice(-6) : [];
     const shouldRename =
       currentThread && currentThread.messages.filter((m) => m.role === 'user').length === 0;
 
-    store.appendChatMessage(
-      threadId,
-      {
-        id: `msg-${Date.now()}-u`,
-        role: 'user',
-        content: query,
-        timestamp: new Date().toISOString(),
-        source: 'user',
-      },
-      shouldRename ? query.slice(0, 32) : undefined
-    );
+    if (!variant) {
+      store.appendChatMessage(
+        threadId,
+        {
+          id: `msg-${Date.now()}-u`,
+          role: 'user',
+          content: query,
+          timestamp: new Date().toISOString(),
+          source: 'user',
+        },
+        shouldRename ? query.slice(0, 32) : undefined
+      );
+    }
 
     setIsTyping(true);
-    await new Promise((resolve) => setTimeout(resolve, 420));
+    await new Promise((resolve) => setTimeout(resolve, 440));
 
     const res = await generateBotReply({
       query,
@@ -136,6 +180,8 @@ export default function App() {
       botConfig: state.botConfig,
       knowledgeBase: state.knowledgeBase,
       source: 'user',
+      recentHistory,
+      variant,
     });
 
     if (res.matchedKbId) store.incrementKbHit(res.matchedKbId);
@@ -145,6 +191,7 @@ export default function App() {
       query,
       responsePreview: res.message.content.slice(0, 140),
       detectedDestination: res.detectedDestination,
+      travelerName: state.activeTravelerName,
       timestamp: new Date().toISOString(),
       feedback: null,
       flagged: Boolean(res.message.flagged),
@@ -172,6 +219,7 @@ export default function App() {
       travelers: card.travelers || 2,
       startDate: new Date().toISOString().slice(0, 10),
       budgetTarget: card.estimatedTotal || 20000,
+      createdBy: state.activeTravelerName,
       createdAt: new Date().toISOString(),
       items: (card.itineraryItems || []).flatMap((day) => [
         {
@@ -180,7 +228,7 @@ export default function App() {
           slot: 'Morning' as const,
           title: day.morning,
           notes: '',
-          estimatedCost: Math.round(((dest?.avgCostPerDay || 2500) * 0.35) * (card.travelers || 2)),
+          estimatedCost: Math.round((dest?.avgCostPerDay || 2500) * 0.35 * (card.travelers || 2)),
         },
         {
           id: `it-${Date.now()}-${day.day}-a`,
@@ -188,7 +236,7 @@ export default function App() {
           slot: 'Afternoon' as const,
           title: day.afternoon,
           notes: '',
-          estimatedCost: Math.round(((dest?.avgCostPerDay || 2500) * 0.3) * (card.travelers || 2)),
+          estimatedCost: Math.round((dest?.avgCostPerDay || 2500) * 0.3 * (card.travelers || 2)),
         },
         {
           id: `it-${Date.now()}-${day.day}-e`,
@@ -196,7 +244,7 @@ export default function App() {
           slot: 'Evening' as const,
           title: day.evening,
           notes: '',
-          estimatedCost: Math.round(((dest?.avgCostPerDay || 2500) * 0.35) * (card.travelers || 2)),
+          estimatedCost: Math.round((dest?.avgCostPerDay || 2500) * 0.35 * (card.travelers || 2)),
         },
       ]),
     };
@@ -208,7 +256,7 @@ export default function App() {
   const handleStartContriFromCard = (card: ChatCardAction) => {
     const dest = state.destinations.find((d) => d.id === card.destinationId);
     const count = Math.min(8, Math.max(2, card.travelers || 3));
-    const names = ['You', 'Aarav', 'Ananya', 'Rohan', 'Meera', 'Kabir', 'Diya', 'Ishaan'].slice(
+    const names = [state.activeTravelerName || 'You', 'Aarav', 'Ananya', 'Rohan', 'Meera', 'Kabir', 'Diya', 'Ishaan'].slice(
       0,
       count
     );
@@ -267,13 +315,19 @@ export default function App() {
     notify(`Saved "${imported.name}" to your Contri groups!`);
   };
 
-  // RENDER ADMIN CONTROL PANEL
+  // RENDER ADMIN CONTROL PANEL (only reachable via secret URL, Ctrl+Shift+A, or 5x logo tap)
   if (mode === 'admin') {
     return (
       <>
         <AdminPanel
           state={state}
           onExitToUser={() => setMode('user')}
+          onLockAndExit={() => {
+            setAdminUnlocked(false);
+            setMode('user');
+            window.history.replaceState(null, '', window.location.pathname);
+            notify('Admin Console locked.', 'info');
+          }}
           onOpenShareHub={() => setShowShareModal(true)}
           onUpdateBotConfig={store.updateBotConfig}
           onUpsertKb={store.upsertKbEntry}
@@ -281,6 +335,10 @@ export default function App() {
           onIncrementKbHit={store.incrementKbHit}
           onAddChatLog={store.addChatLog}
           onDeleteChatLog={store.deleteChatLog}
+          onClearActivityFeed={store.clearActivityFeed}
+          onUpdateAutomations={store.updateAutomations}
+          onForceSyncNow={store.forceSyncNow}
+          onImportState={store.importFullState}
           onUpsertDestination={store.upsertDestination}
           onDeleteDestination={store.deleteDestination}
           onToggleFeaturedDest={store.toggleFeaturedDestination}
@@ -317,33 +375,33 @@ export default function App() {
     { id: 'community', label: 'Tips', icon: MessageCircleHeart },
   ];
 
-  // RENDER USER TRAVEL GUIDE APP
+  // RENDER CLEAN PUBLIC USER APP (NO ADMIN BUTTONS ANYWHERE!)
   return (
-    <div className="flex min-h-screen flex-col bg-sand-50">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-sand-200/80 bg-sand-50/90 backdrop-blur-md">
+    <div className="flex min-h-screen flex-col">
+      {/* Sleek Glass Header */}
+      <header className="sticky top-0 z-30 border-b border-sand-200/70 bg-white/75 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Logo */}
+          {/* Logo (5 rapid taps opens private Admin access) */}
           <button
             type="button"
-            onClick={() => setUserTab('explore')}
-            className="flex items-center gap-2.5 text-left"
+            onClick={handleLogoClick}
+            className="flex select-none items-center gap-2.5 text-left"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-tealbrand-700 to-tealbrand-900 text-white shadow-sm">
-              <Compass className="h-5 w-5 text-saffron-400" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-tealbrand-700 via-tealbrand-500 to-saffron-500 text-white shadow-indigoGlow">
+              <Compass className="h-5 w-5" />
             </div>
             <div className="leading-tight">
               <div className="font-display text-lg font-bold tracking-tight text-ink-900">
                 Yatra Saathi
               </div>
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-tealbrand-700">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-tealbrand-500">
                 AI Travel &amp; Contri
               </div>
             </div>
           </button>
 
           {/* Desktop Tabs */}
-          <nav className="hidden items-center gap-1 rounded-2xl border border-sand-200 bg-white/90 p-1 shadow-sm md:flex">
+          <nav className="hidden items-center gap-1 rounded-2xl border border-sand-200/80 bg-sand-50/90 p-1 shadow-sm md:flex">
             {navTabs.map((t) => {
               const Icon = t.icon;
               const active = userTab === t.id;
@@ -352,10 +410,10 @@ export default function App() {
                   key={t.id}
                   type="button"
                   onClick={() => setUserTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
                     active
-                      ? 'bg-tealbrand-700 text-white shadow-sm'
-                      : 'text-ink-600 hover:bg-sand-100 hover:text-ink-900'
+                      ? 'btn-indigo'
+                      : 'text-ink-600 hover:bg-white hover:text-tealbrand-700'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -365,24 +423,15 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right Quick Actions */}
+          {/* Right Quick Actions (Only Share — Admin is hidden!) */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-2 text-xs font-bold text-ink-900 shadow-sm transition hover:border-tealbrand-400 hover:bg-tealbrand-50"
+              className="btn-sunset inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition"
             >
-              <Share2 className="h-3.5 w-3.5 text-tealbrand-700" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRequestAdmin}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-900 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-tealbrand-800"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-saffron-400" />
-              <span className="hidden sm:inline">Admin Panel</span>
-              <span className="sm:hidden">Admin</span>
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share</span>
             </button>
           </div>
         </div>
@@ -412,6 +461,8 @@ export default function App() {
             destinations={state.destinations}
             botConfig={state.botConfig}
             knowledgeBase={state.knowledgeBase}
+            travelerName={state.activeTravelerName}
+            onChangeTravelerName={store.setActiveTravelerName}
             onSelectThread={store.setActiveThread}
             onNewThread={() => store.createChatThread()}
             onDeleteThread={store.deleteChatThread}
@@ -480,7 +531,7 @@ export default function App() {
             tips={state.communityTips}
             destinations={state.destinations}
             upvotedIds={state.upvotedTipIds}
-            autoApprove={state.settings.autoApproveTips}
+            autoApprove={state.settings.autoApproveTips || state.automations.autoApproveVerifiedTips}
             onAddTip={store.addCommunityTip}
             onToggleUpvote={store.toggleUpvoteTip}
             onNotify={notify}
@@ -488,36 +539,36 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="hidden border-t border-sand-200 bg-white/70 py-6 md:block">
+      {/* Clean Public Footer (no admin link!) */}
+      <footer className="hidden border-t border-sand-200/80 bg-white/70 py-6 backdrop-blur md:block">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 text-xs text-ink-600">
           <div className="flex items-center gap-2">
             <span className="font-display text-sm font-bold text-ink-900">Yatra Saathi</span>
             <span>· Your AI Travel Guide, Trip Planner &amp; Group Contri Companion</span>
           </div>
-          <div className="flex items-center gap-4 font-semibold">
-            <button type="button" onClick={() => setUserTab('chat')} className="hover:text-tealbrand-800">
-              AI Bot
+          <div className="flex items-center gap-5 font-semibold">
+            <button type="button" onClick={() => setUserTab('explore')} className="hover:text-tealbrand-700">
+              Explore
             </button>
-            <button type="button" onClick={() => setUserTab('contri')} className="hover:text-tealbrand-800">
+            <button type="button" onClick={() => setUserTab('chat')} className="hover:text-tealbrand-700">
+              AI Guide
+            </button>
+            <button type="button" onClick={() => setUserTab('contri')} className="hover:text-tealbrand-700">
               Contri Split
             </button>
-            <button type="button" onClick={() => setShowShareModal(true)} className="hover:text-tealbrand-800">
-              Share Links
-            </button>
-            <button type="button" onClick={handleRequestAdmin} className="text-tealbrand-800 hover:underline">
-              Admin Panel →
+            <button type="button" onClick={() => setShowShareModal(true)} className="text-saffron-500 hover:underline">
+              Share App
             </button>
           </div>
         </div>
       </footer>
 
-      {/* Floating AI Chat Launcher (hidden inside Chat tab) */}
+      {/* Floating AI Chat Launcher */}
       {userTab !== 'chat' && (
         <button
           type="button"
           onClick={() => setUserTab('chat')}
-          className="fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-saffron-500 px-4 py-3 text-xs font-bold text-white shadow-elevated transition hover:-translate-y-0.5 hover:bg-saffron-600 md:bottom-6 md:right-6"
+          className="btn-sunset animate-floatSlow fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 rounded-full px-5 py-3 text-xs font-bold transition md:bottom-6 md:right-6"
         >
           <Sparkles className="h-4 w-4" />
           Ask {state.botConfig.name}
@@ -525,7 +576,7 @@ export default function App() {
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-sand-200 bg-white/95 px-2 py-2 backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-sand-200 bg-white/95 px-2 py-2 backdrop-blur-lg md:hidden">
         {navTabs.map((t) => {
           const Icon = t.icon;
           const active = userTab === t.id;
@@ -569,7 +620,6 @@ export default function App() {
         usdRate={state.botConfig.usdRate}
         shareNote={state.settings.defaultShareNote}
         onNotify={notify}
-        onOpenAdmin={handleRequestAdmin}
       />
 
       <AdminPinModal
@@ -580,7 +630,7 @@ export default function App() {
           setShowPinModal(false);
           setAdminUnlocked(true);
           setMode('admin');
-          notify('Welcome to Yatra Saathi Admin Control Panel!');
+          notify('Welcome to Yatra Saathi Private Admin Console!');
         }}
       />
 
