@@ -612,12 +612,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div
                     className={`rounded-2xl px-4 py-3 text-sm ${
                       isUser
-                        ? 'rounded-tr-sm bg-gradient-to-br from-tealbrand-500 to-tealbrand-700 text-left font-medium text-sand-50 shadow-emeraldGlow'
-                        : 'rounded-tl-sm border border-sand-200 bg-[#141E2B] text-left text-ink-900 shadow-card'
+                        ? 'rounded-tr-sm border border-emerald-400/35 bg-gradient-to-br from-[#059669] to-[#047857] text-left font-medium text-white shadow-emeraldGlow'
+                        : 'rounded-tl-sm border border-sand-200 bg-[#141E2B] text-left text-[#F5F8FC] shadow-card'
                     }`}
                   >
                     {isUser ? (
-                      <p className="leading-relaxed">{m.content}</p>
+                      <p className="leading-relaxed text-white">{m.content}</p>
                     ) : (
                       <MarkdownText content={m.content} />
                     )}
@@ -784,7 +784,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ? 'Listening… speak your travel question'
                 : 'Ask naturally — e.g. "4 day Goa trip with friends", "veg food there?", "pack list?"'
             }
-            className="flex-1 rounded-2xl border border-sand-200 bg-sand-50 px-4 py-3 text-sm text-ink-900 placeholder:text-ink-400 outline-none transition focus:border-tealbrand-500 focus:bg-white focus:ring-4 focus:ring-tealbrand-500/10"
+            className="flex-1 rounded-2xl border border-sand-300 bg-[#141E2B] px-4 py-3 text-sm font-medium text-white caret-emerald-400 placeholder:text-[#94A3B8] outline-none transition focus:border-emerald-400 focus:bg-[#192638] focus:ring-4 focus:ring-emerald-500/20"
           />
           <button
             type="submit"

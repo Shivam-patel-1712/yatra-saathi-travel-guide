@@ -10,7 +10,7 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
     const key = `${keyPrefix}-${i}`;
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={key} className="font-semibold text-ink-900">
+        <strong key={key} className="font-bold text-white">
           {part.slice(2, -2)}
         </strong>
       );
@@ -19,7 +19,7 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
       return (
         <code
           key={key}
-          className="rounded bg-sand-200/70 px-1.5 py-0.5 text-[0.88em] font-medium text-tealbrand-800"
+          className="rounded border border-emerald-400/25 bg-[#1B2A3B] px-1.5 py-0.5 text-[0.88em] font-semibold text-[#34D399]"
         >
           {part.slice(1, -1)}
         </code>
@@ -27,7 +27,7 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
     }
     if (part.startsWith('*') && part.endsWith('*')) {
       return (
-        <em key={key} className="italic text-ink-600">
+        <em key={key} className="italic text-[#CBD5E1]">
           {part.slice(1, -1)}
         </em>
       );
@@ -52,7 +52,7 @@ export const MarkdownText: React.FC<{ content: string; className?: string }> = (
           return (
             <div
               key={idx}
-              className="rounded-lg border-l-3 border-saffron-500 bg-saffron-50 px-3 py-2 text-[13.5px] text-ink-900"
+              className="rounded-lg border-l-3 border-amber-400 bg-[#2A180E] px-3 py-2 text-[13.5px] text-[#FDE68A]"
               style={{ borderLeftWidth: 3 }}
             >
               {renderInline(line.slice(2), `bq-${idx}`)}
@@ -71,7 +71,7 @@ export const MarkdownText: React.FC<{ content: string; className?: string }> = (
         if (numbered) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-tealbrand-50 text-[11px] font-bold text-tealbrand-700">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-400/35 bg-[#0B2B25] text-[11px] font-bold text-[#34D399]">
                 {numbered[1]}
               </span>
               <span>{renderInline(numbered[2], `ol-${idx}`)}</span>

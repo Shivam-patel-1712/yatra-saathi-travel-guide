@@ -24,7 +24,13 @@
   input,
   select,
   textarea {
-    color: #F5F8FC;
+    color: #F5F8FC !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94A3B8 !important;
+    opacity: 1;
   }
 
   option {

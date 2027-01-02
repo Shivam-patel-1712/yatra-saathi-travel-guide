@@ -324,7 +324,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 {cat === 'Saved' && savedIds.length > 0 && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                      active ? 'bg-black/25 text-sand-50' : 'bg-sand-100 text-tealbrand-500'
+                      active ? 'bg-black/30 text-white' : 'bg-sand-100 text-tealbrand-500'
                     }`}
                   >
                     {savedIds.length}
