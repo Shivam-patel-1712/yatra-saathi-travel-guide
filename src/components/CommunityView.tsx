@@ -202,7 +202,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           return (
             <article
               key={t.id}
-              className="flex flex-col rounded-3xl border border-sand-200 bg-white p-5 shadow-card transition hover:border-sand-300"
+              className="hover-lift flex flex-col rounded-3xl border border-sand-200 bg-white p-5 shadow-card"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

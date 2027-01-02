@@ -466,7 +466,7 @@ export const ContriView: React.FC<ContriViewProps> = ({
         <>
           {/* KPI Summary Row */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+            <div className="hover-lift rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
                 Total Group Spend
               </div>
@@ -488,7 +488,7 @@ export const ContriView: React.FC<ContriViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+            <div className="hover-lift rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
                 Avg Per Traveler
               </div>
@@ -504,7 +504,7 @@ export const ContriView: React.FC<ContriViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
+            <div className="hover-lift rounded-3xl border border-sand-200 bg-white p-5 shadow-card">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
                 Pending Transfers
               </div>
@@ -677,7 +677,7 @@ export const ContriView: React.FC<ContriViewProps> = ({
                   return (
                     <div
                       key={exp.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-4 shadow-sm transition hover:border-sand-300"
+                      className="hover-glow-row flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-4 shadow-sm"
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         <div
@@ -842,7 +842,10 @@ export const ContriView: React.FC<ContriViewProps> = ({
                             <Cell key={c.category} fill={c.color} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(val: number) => formatMoney(val, currency, usdRate)} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#111822', borderColor: '#243242', borderRadius: 12, color: '#F5F8FC' }}
+                          formatter={(val: number) => formatMoney(val, currency, usdRate)}
+                        />
                       </PieChart>
                     </ResponsiveContainer>
                   )}
@@ -873,12 +876,15 @@ export const ContriView: React.FC<ContriViewProps> = ({
                         Share: Math.round(b.fairShare),
                       }))}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E6E0D6" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#5C6770' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#5C6770' }} />
-                      <Tooltip formatter={(val: number) => formatMoney(val, currency, usdRate)} />
-                      <Bar dataKey="Paid" fill="#312E81" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="Share" fill="#F43F5E" radius={[6, 6, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#243242" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#111822', borderColor: '#243242', borderRadius: 12, color: '#F5F8FC' }}
+                        formatter={(val: number) => formatMoney(val, currency, usdRate)}
+                      />
+                      <Bar dataKey="Paid" fill="#10B981" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="Share" fill="#FF6B2C" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

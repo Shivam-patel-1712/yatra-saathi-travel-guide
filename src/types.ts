@@ -280,5 +280,7 @@ export interface AppState {
   activityFeed: ActivityEvent[];
   automations: AutomationConfig;
   lastSyncedAt: string;
+  syncVersion?: number;
+  cloudSyncUrl?: string;
   settings: AppSettings;
 }

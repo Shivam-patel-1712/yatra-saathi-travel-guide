@@ -21,3 +21,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Runtime cross-device sync database (created automatically when running server)
+data/yatra-sync-db.json

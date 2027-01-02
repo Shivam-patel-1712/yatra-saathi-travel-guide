@@ -6,18 +6,110 @@
   html {
     scroll-behavior: smooth;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
   }
 
   body {
-    background-color: #F6F7FB;
+    background-color: #090D12;
     background-image:
-      radial-gradient(circle at 12% 8%, rgba(79, 70, 229, 0.08), transparent 34%),
-      radial-gradient(circle at 88% 4%, rgba(244, 63, 94, 0.07), transparent 32%),
-      radial-gradient(circle at 50% 96%, rgba(14, 165, 233, 0.06), transparent 40%);
+      radial-gradient(circle at 10% 6%, rgba(16, 185, 129, 0.14), transparent 34%),
+      radial-gradient(circle at 90% 4%, rgba(255, 107, 44, 0.12), transparent 30%),
+      radial-gradient(circle at 50% 95%, rgba(14, 165, 233, 0.1), transparent 38%);
     background-attachment: fixed;
-    color: #12132A;
+    color: #F5F8FC;
     overflow-x: hidden;
   }
+
+  /* Upgrade every bg-white container in components to crisp elevated dark surface for true high-contrast consistency */
+  input,
+  select,
+  textarea {
+    color: #F5F8FC;
+  }
+
+  option {
+    background-color: #111822;
+    color: #F5F8FC;
+  }
+}
+
+/* Harmonize white card classes into sleek Obsidian surfaces automatically with zero visual glitches */
+.bg-white,
+.bg-white\/95,
+.bg-white\/90,
+.bg-white\/75,
+.bg-white\/70 {
+  background-color: #111822 !important;
+  color: #F5F8FC;
+}
+
+.bg-white\/90.backdrop-blur-md,
+.bg-white\/95.backdrop-blur,
+.bg-white\/75.backdrop-blur-xl {
+  background-color: rgba(15, 22, 31, 0.84) !important;
+}
+
+/* High-contrast fix for light semantic pills in dark mode */
+.bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+.text-emerald-700,
+.text-emerald-900 {
+  color: #34D399 !important;
+}
+.border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.35) !important;
+}
+
+.bg-red-50,
+.bg-red-50\/40 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+.bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.22) !important;
+}
+.text-red-600,
+.text-red-700,
+.text-red-900 {
+  color: #FCA5A5 !important;
+}
+.border-red-200 {
+  border-color: rgba(239, 68, 68, 0.35) !important;
+}
+
+.bg-amber-50,
+.bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+.text-amber-700,
+.text-amber-800 {
+  color: #FBBF24 !important;
+}
+
+.bg-pink-50 {
+  background-color: rgba(236, 72, 153, 0.16) !important;
+}
+.text-pink-700 {
+  color: #F472B6 !important;
+}
+.ring-pink-200 {
+  --tw-ring-color: rgba(236, 72, 153, 0.35) !important;
+}
+
+.bg-sky-50 {
+  background-color: rgba(14, 165, 233, 0.15) !important;
+}
+.text-sky-700 {
+  color: #38BDF8 !important;
+}
+.ring-sky-200 {
+  --tw-ring-color: rgba(14, 165, 233, 0.35) !important;
+}
+
+.text-tealbrand-700,
+.text-tealbrand-800,
+.text-tealbrand-900 {
+  color: #34D399 !important;
 }
 
 .tabular-nums {
@@ -29,50 +121,126 @@
 }
 
 .gradient-text {
-  background: linear-gradient(115deg, #312E81 0%, #4F46E5 48%, #F43F5E 100%);
+  background: linear-gradient(110deg, #F5F8FC 0%, #34D399 48%, #FB923C 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
+/* Primary & Secondary Gradient CTA Buttons with Shimmer Hover Effect */
 .btn-sunset {
-  background: linear-gradient(135deg, #F43F5E 0%, #FB7185 52%, #F59E0B 100%);
-  color: #FFFFFF;
-  box-shadow: 0 8px 22px -6px rgba(244, 63, 94, 0.42);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #FF6B2C 0%, #F59E0B 100%);
+  color: #090D12 !important;
+  font-weight: 800;
+  box-shadow: 0 10px 24px -8px rgba(255, 107, 44, 0.5);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, filter 0.22s ease;
+}
+
+.btn-sunset::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.45) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
 }
 
 .btn-sunset:hover {
-  filter: brightness(1.04);
-  transform: translateY(-1px);
-}
-
-.btn-indigo {
-  background: linear-gradient(135deg, #312E81 0%, #4F46E5 100%);
-  color: #FFFFFF;
-  box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.36);
-}
-
-.btn-indigo:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 14px 32px -8px rgba(255, 107, 44, 0.72);
   filter: brightness(1.06);
 }
 
-/* Subtle custom scrollbars */
+.btn-sunset:hover::after {
+  transform: translateX(120%);
+}
+
+.btn-sunset:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.btn-indigo {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  color: #061410 !important;
+  font-weight: 800;
+  box-shadow: 0 8px 22px -8px rgba(16, 185, 129, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, filter 0.22s ease;
+}
+
+.btn-indigo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.4) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+
+.btn-indigo:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 14px 30px -8px rgba(16, 185, 129, 0.65);
+  filter: brightness(1.06);
+}
+
+.btn-indigo:hover::after {
+  transform: translateX(120%);
+}
+
+.btn-indigo:active {
+  transform: translateY(0) scale(0.99);
+}
+
+/* Tactile Interactive Card & Div Hover Effects */
+.hover-lift {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.26s ease, box-shadow 0.26s ease;
+}
+
+.hover-lift:hover {
+  transform: translateY(-5px);
+  border-color: rgba(16, 185, 129, 0.55) !important;
+  box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(16, 185, 129, 0.28), 0 0 32px -12px rgba(16, 185, 129, 0.35);
+}
+
+.hover-glow-amber {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+.hover-glow-amber:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 107, 44, 0.55) !important;
+  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.8), 0 0 30px -12px rgba(255, 107, 44, 0.4);
+}
+
+.hover-glow-row {
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.hover-glow-row:hover {
+  transform: translateX(3px);
+  border-color: rgba(52, 211, 153, 0.4) !important;
+  background-color: #17212E !important;
+}
+
+/* Smooth Dark Scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
-
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #090D12;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #C4CADD;
+  background: #243242;
   border-radius: 9999px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: #9FA8C2;
+  background: #10B981;
 }
 
 .no-scrollbar::-webkit-scrollbar {

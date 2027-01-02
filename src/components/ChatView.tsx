@@ -256,7 +256,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return (
         <div
           key={idx}
-          className="rounded-2xl border border-tealbrand-200 bg-gradient-to-br from-tealbrand-50 via-white to-sand-50 p-4 shadow-sm"
+          className="rounded-2xl border border-tealbrand-500/35 bg-gradient-to-br from-tealbrand-50 via-[#111822] to-[#111822] p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -294,7 +294,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return (
         <div
           key={idx}
-          className="rounded-2xl border border-saffron-200 bg-gradient-to-br from-saffron-50 via-white to-amber-50/50 p-4 shadow-sm"
+          className="rounded-2xl border border-saffron-500/35 bg-gradient-to-br from-saffron-50 via-[#111822] to-[#111822] p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -448,7 +448,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         <div className="border-t border-sand-200 p-3">
-          <div className="rounded-2xl bg-gradient-to-br from-tealbrand-700 to-tealbrand-900 p-3.5 text-white">
+          <div className="rounded-2xl border border-tealbrand-500/30 bg-gradient-to-br from-[#0B2B25] to-[#0D141D] p-3.5 text-white">
             <div className="flex items-center gap-1.5 text-[11px] font-bold">
               <Sparkles className="h-3.5 w-3.5 text-saffron-400" />
               Style: <span className="capitalize">{botConfig.tone}</span>
@@ -463,7 +463,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* Main Chat Pane */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-sand-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="flex items-center justify-between border-b border-sand-200 bg-[#0D141D]/95 px-4 py-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -505,7 +505,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Collapsible Interactive Quick Trip Builder */}
         {showBuilder && (
-          <div className="animate-fadeUp border-b border-tealbrand-200/70 bg-gradient-to-r from-tealbrand-50 via-white to-saffron-50 px-4 py-3.5 sm:px-6">
+          <div className="animate-fadeUp border-b border-tealbrand-500/30 bg-gradient-to-r from-[#0B2B25] via-[#111822] to-[#2A180E] px-4 py-3.5 sm:px-6">
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-ink-600">
@@ -612,8 +612,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div
                     className={`rounded-2xl px-4 py-3 text-sm ${
                       isUser
-                        ? 'rounded-tr-sm bg-gradient-to-br from-tealbrand-700 to-tealbrand-500 text-left text-white shadow-indigoGlow'
-                        : 'rounded-tl-sm border border-sand-200 bg-white text-left text-ink-900 shadow-card'
+                        ? 'rounded-tr-sm bg-gradient-to-br from-tealbrand-500 to-tealbrand-700 text-left font-medium text-sand-50 shadow-emeraldGlow'
+                        : 'rounded-tl-sm border border-sand-200 bg-[#141E2B] text-left text-ink-900 shadow-card'
                     }`}
                   >
                     {isUser ? (

@@ -31,13 +31,30 @@ import { AdminPinModal } from './components/AdminPinModal';
 import { AdminPanel } from './components/AdminPanel';
 import { ToastItem, ToastStack } from './components/Toast';
 
+const ADMIN_SESSION_KEY = 'yatra_saathi_admin_session_v1';
+
+function loadAdminSession(): { unlocked: boolean; mode: AppMode } {
+  try {
+    const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return { unlocked: false, mode: 'user' };
+    const parsed = JSON.parse(raw) as { unlocked?: boolean; mode?: AppMode };
+    return {
+      unlocked: Boolean(parsed.unlocked),
+      mode: parsed.unlocked && parsed.mode === 'admin' ? 'admin' : 'user',
+    };
+  } catch {
+    return { unlocked: false, mode: 'user' };
+  }
+}
+
 export default function App() {
   const store = useAppStore();
   const { state } = store;
 
-  const [mode, setMode] = useState<AppMode>('user');
+  const initialAdmin = loadAdminSession();
+  const [mode, setMode] = useState<AppMode>(initialAdmin.mode);
   const [userTab, setUserTab] = useState<UserTab>('explore');
-  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminUnlocked, setAdminUnlocked] = useState(initialAdmin.unlocked);
   const [showPinModal, setShowPinModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [selectedDest, setSelectedDest] = useState<Destination | null>(null);
@@ -59,6 +76,19 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3200);
   }, []);
+
+  // Persist Admin login session across page reloads!
+  useEffect(() => {
+    try {
+      if (adminUnlocked) {
+        localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify({ unlocked: true, mode }));
+      } else {
+        localStorage.removeItem(ADMIN_SESSION_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [adminUnlocked, mode]);
 
   const openAdminGate = useCallback(() => {
     if (adminUnlocked || !state.settings.requirePin) {
@@ -94,11 +124,11 @@ export default function App() {
       hash === '#admin' ||
       window.location.pathname.endsWith('/admin')
     ) {
-      if (state.settings.requirePin) {
-        setShowPinModal(true);
-      } else {
+      if (adminUnlocked || !state.settings.requirePin) {
         setAdminUnlocked(true);
         setMode('admin');
+      } else {
+        setShowPinModal(true);
       }
     }
 
@@ -321,10 +351,14 @@ export default function App() {
       <>
         <AdminPanel
           state={state}
+          syncStatus={store.syncStatus}
+          connectedClients={store.connectedClients}
+          onSetCloudSyncUrl={store.setCloudSyncUrl}
           onExitToUser={() => setMode('user')}
           onLockAndExit={() => {
             setAdminUnlocked(false);
             setMode('user');
+            localStorage.removeItem(ADMIN_SESSION_KEY);
             window.history.replaceState(null, '', window.location.pathname);
             notify('Admin Console locked.', 'info');
           }}
@@ -379,15 +413,15 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col">
       {/* Sleek Glass Header */}
-      <header className="sticky top-0 z-30 border-b border-sand-200/70 bg-white/75 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-sand-200/80 bg-[#0B1017]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           {/* Logo (5 rapid taps opens private Admin access) */}
           <button
             type="button"
             onClick={handleLogoClick}
-            className="flex select-none items-center gap-2.5 text-left"
+            className="group flex select-none items-center gap-2.5 text-left transition hover:scale-[1.02]"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-tealbrand-700 via-tealbrand-500 to-saffron-500 text-white shadow-indigoGlow">
+            <div className="btn-indigo flex h-10 w-10 items-center justify-center rounded-2xl transition group-hover:rotate-6">
               <Compass className="h-5 w-5" />
             </div>
             <div className="leading-tight">
@@ -400,8 +434,8 @@ export default function App() {
             </div>
           </button>
 
-          {/* Desktop Tabs */}
-          <nav className="hidden items-center gap-1 rounded-2xl border border-sand-200/80 bg-sand-50/90 p-1 shadow-sm md:flex">
+          {/* Desktop Floating Nav Dock */}
+          <nav className="hidden items-center gap-1 rounded-2xl border border-sand-200 bg-sand-100/90 p-1 shadow-card md:flex">
             {navTabs.map((t) => {
               const Icon = t.icon;
               const active = userTab === t.id;
@@ -410,10 +444,10 @@ export default function App() {
                   key={t.id}
                   type="button"
                   onClick={() => setUserTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all duration-200 ${
                     active
                       ? 'btn-indigo'
-                      : 'text-ink-600 hover:bg-white hover:text-tealbrand-700'
+                      : 'text-ink-600 hover:-translate-y-0.5 hover:bg-sand-200/70 hover:text-ink-900'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />

@@ -199,7 +199,7 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
                 <div
                   key={t.id}
                   onClick={() => setActiveTripId(t.id)}
-                  className={`cursor-pointer rounded-2xl border p-4 transition ${
+                  className={`cursor-pointer rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
                     active
                       ? 'border-tealbrand-700 bg-tealbrand-700 text-white shadow-card'
                       : 'border-sand-200 bg-white text-ink-900 hover:border-sand-300'

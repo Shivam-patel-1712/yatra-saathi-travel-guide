@@ -16,8 +16,11 @@ import {
   TripPlan,
 } from '../types';
 
-const STORAGE_KEY = 'yatra_saathi_state_v2';
+const STORAGE_KEY = 'yatra_saathi_state_v3';
 const SYNC_CHANNEL_NAME = 'yatra_saathi_live_sync';
+const CLOUD_URL_KEY = 'yatra_saathi_cloud_sync_url';
+
+export type SyncStatus = 'connecting' | 'server' | 'cloud' | 'local';
 
 function nowIso() {
   return new Date().toISOString();
@@ -71,36 +74,188 @@ function touchTraveler(
   ].slice(0, 40);
 }
 
-function loadState(): AppState {
+function normalizeState(parsed: Partial<AppState> | null | undefined): AppState {
+  if (!parsed) return SEED_STATE;
+  return {
+    ...SEED_STATE,
+    ...parsed,
+    botConfig: { ...SEED_STATE.botConfig, ...(parsed.botConfig || {}) },
+    settings: { ...SEED_STATE.settings, ...(parsed.settings || {}) },
+    automations: { ...SEED_STATE.automations, ...(parsed.automations || {}) },
+    travelerProfiles: Array.isArray(parsed.travelerProfiles)
+      ? parsed.travelerProfiles
+      : SEED_STATE.travelerProfiles,
+    activityFeed: Array.isArray(parsed.activityFeed)
+      ? parsed.activityFeed
+      : SEED_STATE.activityFeed,
+    lastSyncedAt: parsed.lastSyncedAt || nowIso(),
+  };
+}
+
+function loadLocalState(): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('yatra_saathi_state_v1');
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem('yatra_saathi_state_v2') ||
+      localStorage.getItem('yatra_saathi_state_v1');
     if (!raw) return SEED_STATE;
-    const parsed = JSON.parse(raw) as Partial<AppState>;
-    return {
-      ...SEED_STATE,
-      ...parsed,
-      botConfig: { ...SEED_STATE.botConfig, ...(parsed.botConfig || {}) },
-      settings: { ...SEED_STATE.settings, ...(parsed.settings || {}) },
-      automations: { ...SEED_STATE.automations, ...(parsed.automations || {}) },
-      travelerProfiles: Array.isArray(parsed.travelerProfiles)
-        ? parsed.travelerProfiles
-        : SEED_STATE.travelerProfiles,
-      activityFeed: Array.isArray(parsed.activityFeed)
-        ? parsed.activityFeed
-        : SEED_STATE.activityFeed,
-      lastSyncedAt: parsed.lastSyncedAt || nowIso(),
-    };
+    const normalized = normalizeState(JSON.parse(raw) as Partial<AppState>);
+    const savedCloud = localStorage.getItem(CLOUD_URL_KEY) || '';
+    if (savedCloud && !normalized.cloudSyncUrl) normalized.cloudSyncUrl = savedCloud;
+    return normalized;
   } catch {
     return SEED_STATE;
   }
 }
 
 export function useAppStore() {
-  const [state, setState] = useState<AppState>(loadState);
-  const channelRef = useRef<BroadcastChannel | null>(null);
-  const skipNextBroadcastRef = useRef(false);
+  const [state, setState] = useState<AppState>(loadLocalState);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
+  const [connectedClients, setConnectedClients] = useState<number>(1);
 
-  // Set up BroadcastChannel for real-time tab-to-tab User <-> Admin sync
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const skipBroadcastRef = useRef(false);
+  const skipServerPushRef = useRef(false);
+  const hasHydratedFromServerRef = useRef(false);
+  const pushTimerRef = useRef<number | null>(null);
+  const knownVersionRef = useRef<number>(state.syncVersion || 0);
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
+  const getActiveEndpoint = useCallback((cloudUrl?: string) => {
+    const url = (cloudUrl ?? stateRef.current.cloudSyncUrl ?? '').trim();
+    if (url) return { mode: 'cloud' as const, url };
+    return { mode: 'server' as const, url: '/api/sync' };
+  }, []);
+
+  const pullFromServer = useCallback(
+    async (silent = true) => {
+      const { mode, url } = getActiveEndpoint();
+      try {
+        const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+        if (!res.ok) throw new Error('sync unavailable');
+        const payload = await res.json();
+        const remoteState: Partial<AppState> | null =
+          mode === 'cloud'
+            ? (payload?.state || payload)
+            : payload?.state || null;
+
+        if (typeof payload?.clients === 'number') {
+          setConnectedClients(Math.max(1, payload.clients));
+        }
+
+        if (remoteState && typeof remoteState === 'object' && Array.isArray(remoteState.destinations)) {
+          const remoteVer = typeof remoteState.syncVersion === 'number' ? remoteState.syncVersion : 0;
+          if (!hasHydratedFromServerRef.current || remoteVer > knownVersionRef.current) {
+            knownVersionRef.current = remoteVer;
+            skipBroadcastRef.current = true;
+            skipServerPushRef.current = true;
+            setState((prev) => ({
+              ...normalizeState(remoteState),
+              // Keep this device's own traveler name and open chat thread smoothly
+              activeTravelerName: prev.activeTravelerName || remoteState.activeTravelerName || 'Traveler',
+              cloudSyncUrl: prev.cloudSyncUrl || remoteState.cloudSyncUrl || '',
+            }));
+          }
+        } else if (!hasHydratedFromServerRef.current && mode === 'server') {
+          // Server DB is empty on first boot: seed it with current state!
+          const seedRes = await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: stateRef.current }),
+          });
+          if (seedRes.ok) {
+            const seeded = await seedRes.json();
+            if (typeof seeded?.syncVersion === 'number') {
+              knownVersionRef.current = seeded.syncVersion;
+            }
+          }
+        }
+
+        hasHydratedFromServerRef.current = true;
+        setSyncStatus(mode);
+        return true;
+      } catch {
+        hasHydratedFromServerRef.current = true;
+        if (!silent) setSyncStatus('local');
+        else setSyncStatus((cur) => (cur === 'connecting' ? 'local' : cur));
+        return false;
+      }
+    },
+    [getActiveEndpoint]
+  );
+
+  const pushToServer = useCallback(
+    async (snapshot: AppState) => {
+      const { mode, url } = getActiveEndpoint(snapshot.cloudSyncUrl);
+      try {
+        const body =
+          mode === 'cloud'
+            ? JSON.stringify({ ...snapshot, lastSyncedAt: nowIso() })
+            : JSON.stringify({ state: snapshot });
+        const method = mode === 'cloud' ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        });
+        if (!res.ok) throw new Error('push failed');
+        const result = await res.json().catch(() => ({}));
+        if (typeof result?.syncVersion === 'number') {
+          knownVersionRef.current = result.syncVersion;
+        }
+        if (typeof result?.clients === 'number') {
+          setConnectedClients(Math.max(1, result.clients));
+        }
+        setSyncStatus(mode);
+      } catch {
+        setSyncStatus('local');
+      }
+    },
+    [getActiveEndpoint]
+  );
+
+  // Initial cross-device hydration + live SSE listener + lightweight fallback poll
+  useEffect(() => {
+    pullFromServer(true);
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== 'undefined' && !stateRef.current.cloudSyncUrl) {
+      try {
+        es = new EventSource('/api/sync/events');
+        es.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data) as { type?: string; syncVersion?: number };
+            if (msg.type === 'SYNC_UPDATE') {
+              const ver = typeof msg.syncVersion === 'number' ? msg.syncVersion : 0;
+              if (ver > knownVersionRef.current) {
+                pullFromServer(true);
+              }
+            }
+          } catch {
+            // ignore ping
+          }
+        };
+        es.onerror = () => {
+          // Graceful fallback to polling below
+        };
+      } catch {
+        // ignore
+      }
+    }
+
+    // Reliable fallback poll every 3s so even mobile networks that buffer SSE stay live!
+    const poll = window.setInterval(() => {
+      pullFromServer(true);
+    }, 3000);
+
+    return () => {
+      if (es) es.close();
+      window.clearInterval(poll);
+    };
+  }, [pullFromServer]);
+
+  // Same-browser tab-to-tab instant sync via BroadcastChannel
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
@@ -108,14 +263,9 @@ export function useAppStore() {
     ch.onmessage = (event) => {
       const incoming = event.data as { type?: string; state?: AppState };
       if (incoming?.type === 'STATE_SYNC' && incoming.state) {
-        skipNextBroadcastRef.current = true;
-        setState({
-          ...SEED_STATE,
-          ...incoming.state,
-          botConfig: { ...SEED_STATE.botConfig, ...(incoming.state.botConfig || {}) },
-          settings: { ...SEED_STATE.settings, ...(incoming.state.settings || {}) },
-          automations: { ...SEED_STATE.automations, ...(incoming.state.automations || {}) },
-        });
+        skipBroadcastRef.current = true;
+        skipServerPushRef.current = true;
+        setState(normalizeState(incoming.state));
       }
     };
     return () => {
@@ -124,34 +274,48 @@ export function useAppStore() {
     };
   }, []);
 
-  // Persist to localStorage & broadcast live to other open tabs (User/Admin)
+  // Persist locally, broadcast to tabs, AND push to cross-device sync server!
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (state.cloudSyncUrl !== undefined) {
+        localStorage.setItem(CLOUD_URL_KEY, state.cloudSyncUrl);
+      }
     } catch {
       // ignore storage quota edge case
     }
-    if (skipNextBroadcastRef.current) {
-      skipNextBroadcastRef.current = false;
-      return;
-    }
-    if (state.automations.autoSyncTabs && channelRef.current) {
+
+    if (skipBroadcastRef.current) {
+      skipBroadcastRef.current = false;
+    } else if (state.automations.autoSyncTabs && channelRef.current) {
       try {
         channelRef.current.postMessage({ type: 'STATE_SYNC', state });
       } catch {
-        // ignore serialization issues
+        // ignore
       }
     }
-  }, [state]);
 
-  // Fallback cross-tab sync via localStorage storage event
+    if (skipServerPushRef.current) {
+      skipServerPushRef.current = false;
+      return;
+    }
+
+    if (!hasHydratedFromServerRef.current) return;
+
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      pushToServer(state);
+    }, 180);
+  }, [state, pushToServer]);
+
+  // Fallback cross-tab storage event
   useEffect(() => {
     const handler = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY && e.newValue) {
         try {
-          const next = JSON.parse(e.newValue) as AppState;
-          skipNextBroadcastRef.current = true;
-          setState(next);
+          skipBroadcastRef.current = true;
+          skipServerPushRef.current = true;
+          setState(normalizeState(JSON.parse(e.newValue) as AppState));
         } catch {
           // ignore
         }
@@ -171,6 +335,12 @@ export function useAppStore() {
         : prev.travelerProfiles,
       lastSyncedAt: nowIso(),
     }));
+  }, []);
+
+  const setCloudSyncUrl = useCallback((url: string) => {
+    const clean = url.trim();
+    localStorage.setItem(CLOUD_URL_KEY, clean);
+    setState((prev) => ({ ...prev, cloudSyncUrl: clean, lastSyncedAt: nowIso() }));
   }, []);
 
   const toggleSaveDestination = useCallback((id: string) => {
@@ -236,7 +406,7 @@ export function useAppStore() {
         destinations: prev.destinations.filter((d) => d.id !== id),
         savedDestinationIds: prev.savedDestinationIds.filter((x) => x !== id),
         activityFeed: [
-          makeEvent('admin', 'Admin', `Removed destination: ${dest?.name || id}`, 'Synced to user catalog', 'warning'),
+          makeEvent('admin', 'Admin', `Removed destination: ${dest?.name || id}`, 'Synced across devices', 'warning'),
           ...prev.activityFeed,
         ].slice(0, 120),
         lastSyncedAt: nowIso(),
@@ -254,7 +424,6 @@ export function useAppStore() {
     }));
   }, []);
 
-  // Trip Planner
   const upsertTrip = useCallback((trip: TripPlan) => {
     setState((prev) => {
       const exists = prev.trips.some((t) => t.id === trip.id);
@@ -290,7 +459,7 @@ export function useAppStore() {
         ...prev,
         trips: prev.trips.filter((x) => x.id !== id),
         activityFeed: [
-          makeEvent('trip', prev.activeTravelerName, `Deleted trip plan: ${t?.title || id}`, 'Removed & synced', 'warning'),
+          makeEvent('trip', prev.activeTravelerName, `Deleted trip plan: ${t?.title || id}`, 'Synced across devices', 'warning'),
           ...prev.activityFeed,
         ].slice(0, 120),
         lastSyncedAt: nowIso(),
@@ -298,7 +467,6 @@ export function useAppStore() {
     });
   }, []);
 
-  // Contri Groups with automated high-spend alerts!
   const upsertContriGroup = useCallback((group: ContriGroup) => {
     setState((prev) => {
       const oldGroup = prev.contriGroups.find((g) => g.id === group.id);
@@ -326,7 +494,6 @@ export function useAppStore() {
             'info'
           )
         );
-        // Automation: auto-flag high-spend expenses for Admin visibility
         if (
           prev.automations.autoFlagHighExpense &&
           added.amount >= prev.automations.highExpenseThreshold
@@ -388,7 +555,7 @@ export function useAppStore() {
         ...prev,
         contriGroups: prev.contriGroups.filter((x) => x.id !== id),
         activityFeed: [
-          makeEvent('contri', prev.activeTravelerName, `Deleted Contri group: ${g?.name || id}`, 'Synced to Admin', 'warning'),
+          makeEvent('contri', prev.activeTravelerName, `Deleted Contri group: ${g?.name || id}`, 'Synced across devices', 'warning'),
           ...prev.activityFeed,
         ].slice(0, 120),
         lastSyncedAt: nowIso(),
@@ -396,7 +563,6 @@ export function useAppStore() {
     });
   }, []);
 
-  // Community Tips
   const addCommunityTip = useCallback((tip: CommunityTip) => {
     setState((prev) => {
       const auto = prev.settings.autoApproveTips || prev.automations.autoApproveVerifiedTips;
@@ -433,7 +599,7 @@ export function useAppStore() {
             'admin',
             'Admin',
             `Tip ${status}: ${tip?.title || id}`,
-            `Synced live to Community feed`,
+            'Synced live across all devices',
             status === 'approved' ? 'success' : 'warning'
           ),
           ...prev.activityFeed,
@@ -477,7 +643,6 @@ export function useAppStore() {
     });
   }, []);
 
-  // Chat Threads & Messages
   const createChatThread = useCallback((title = 'New Travel Chat') => {
     const id = `thread-${Date.now()}`;
     setState((prev) => ({
@@ -607,7 +772,6 @@ export function useAppStore() {
     []
   );
 
-  // Bot Config & KB & Logs
   const updateBotConfig = useCallback((patch: Partial<BotConfig>) => {
     setState((prev) => ({
       ...prev,
@@ -652,7 +816,8 @@ export function useAppStore() {
 
   const addChatLog = useCallback((log: ChatLogEntry) => {
     setState((prev) => {
-      const actor = log.travelerName || (log.source === 'admin-sandbox' ? 'Admin Sandbox' : prev.activeTravelerName);
+      const actor =
+        log.travelerName || (log.source === 'admin-sandbox' ? 'Admin Sandbox' : prev.activeTravelerName);
       const enrichedLog = { ...log, travelerName: actor };
       return {
         ...prev,
@@ -714,52 +879,54 @@ export function useAppStore() {
     }));
   }, []);
 
-  const forceSyncNow = useCallback(() => {
-    setState((prev) => {
-      const next = {
-        ...prev,
-        lastSyncedAt: nowIso(),
-        activityFeed: [
-          makeEvent('sync', 'System', 'Manual full sync completed', `${prev.trips.length} trips, ${prev.contriGroups.length} Contri groups, ${prev.chatLogs.length} chat logs synced`, 'success'),
-          ...prev.activityFeed,
-        ].slice(0, 120),
-      };
-      if (channelRef.current) {
-        try {
-          channelRef.current.postMessage({ type: 'STATE_SYNC', state: next });
-        } catch {
-          // ignore
-        }
-      }
-      return next;
-    });
-  }, []);
+  const forceSyncNow = useCallback(async () => {
+    await pullFromServer(false);
+    await pushToServer(stateRef.current);
+    setState((prev) => ({
+      ...prev,
+      lastSyncedAt: nowIso(),
+      activityFeed: [
+        makeEvent(
+          'sync',
+          'System',
+          'Cross-device sync refreshed',
+          `${prev.trips.length} trips, ${prev.contriGroups.length} Contri groups, ${prev.chatLogs.length} logs synced`,
+          'success'
+        ),
+        ...prev.activityFeed,
+      ].slice(0, 120),
+    }));
+  }, [pullFromServer, pushToServer]);
 
   const importFullState = useCallback((incoming: Partial<AppState>) => {
     setState((prev) => ({
-      ...SEED_STATE,
-      ...prev,
-      ...incoming,
-      botConfig: { ...SEED_STATE.botConfig, ...(incoming.botConfig || prev.botConfig) },
-      settings: { ...SEED_STATE.settings, ...(incoming.settings || prev.settings) },
-      automations: { ...SEED_STATE.automations, ...(incoming.automations || prev.automations) },
+      ...normalizeState({ ...prev, ...incoming }),
       activityFeed: [
-        makeEvent('sync', 'Admin', 'State backup synced & imported', 'All user & admin data refreshed', 'success'),
+        makeEvent('sync', 'Admin', 'State backup synced & imported', 'All devices refreshed', 'success'),
         ...(incoming.activityFeed || prev.activityFeed),
       ].slice(0, 120),
       lastSyncedAt: nowIso(),
     }));
   }, []);
 
-  const resetDemoData = useCallback(() => {
+  const resetDemoData = useCallback(async () => {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('yatra_saathi_state_v2');
     localStorage.removeItem('yatra_saathi_state_v1');
+    try {
+      await fetch('/api/sync', { method: 'DELETE' });
+    } catch {
+      // ignore if static host
+    }
     setState({ ...SEED_STATE, lastSyncedAt: nowIso() });
   }, []);
 
   return {
     state,
+    syncStatus,
+    connectedClients,
     setActiveTravelerName,
+    setCloudSyncUrl,
     toggleSaveDestination,
     upsertDestination,
     deleteDestination,

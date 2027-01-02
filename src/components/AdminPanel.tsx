@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Bot,
@@ -68,6 +68,9 @@ import {
 
 interface AdminPanelProps {
   state: AppState;
+  syncStatus: 'connecting' | 'server' | 'cloud' | 'local';
+  connectedClients: number;
+  onSetCloudSyncUrl: (url: string) => void;
   onExitToUser: () => void;
   onLockAndExit: () => void;
   onOpenShareHub: () => void;
@@ -104,6 +107,9 @@ const IMAGE_PRESETS = [
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   state,
+  syncStatus,
+  connectedClients,
+  onSetCloudSyncUrl,
   onExitToUser,
   onLockAndExit,
   onOpenShareHub,
@@ -127,9 +133,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onResetDemo,
   onNotify,
 }) => {
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    try {
+      const saved = localStorage.getItem('yatra_saathi_admin_tab_v1') as AdminTab | null;
+      if (saved && ['overview', 'activity', 'bot', 'logs', 'destinations', 'contri', 'settings'].includes(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'overview';
+  });
+  const [cloudDraft, setCloudDraft] = useState(state.cloudSyncUrl || '');
   const [mobileMenu, setMobileMenu] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('yatra_saathi_admin_tab_v1', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
 
   // Activity stream filter
   const [actFilter, setActFilter] = useState<'all' | ActivityEventType>('all');
@@ -436,13 +461,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </button>
         </div>
 
-        <div className="mx-3 mt-3 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-[11px]">
-          <div className="flex items-center gap-1.5 font-bold text-emerald-300">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            Live Sync Active
+        <div
+          className={`mx-3 mt-3 rounded-2xl border px-3 py-2.5 text-[11px] transition ${
+            syncStatus === 'server'
+              ? 'border-emerald-400/30 bg-emerald-500/12'
+              : syncStatus === 'cloud'
+                ? 'border-sky-400/30 bg-sky-500/12'
+                : 'border-amber-400/30 bg-amber-500/12'
+          }`}
+        >
+          <div
+            className={`flex items-center gap-1.5 font-bold ${
+              syncStatus === 'server'
+                ? 'text-emerald-300'
+                : syncStatus === 'cloud'
+                  ? 'text-sky-300'
+                  : 'text-amber-300'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                syncStatus === 'server'
+                  ? 'animate-pulse bg-emerald-400'
+                  : syncStatus === 'cloud'
+                    ? 'animate-pulse bg-sky-400'
+                    : 'bg-amber-400'
+              }`}
+            />
+            {syncStatus === 'server'
+              ? `Cross-Device Live (${connectedClients})`
+              : syncStatus === 'cloud'
+                ? 'Cloud Endpoint Synced'
+                : 'Local Browser Mode'}
           </div>
           <div className="mt-0.5 text-[10px] text-white/65">
-            Last sync: {new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            {syncStatus === 'server'
+              ? 'Mobile & PC share /api/sync live'
+              : syncStatus === 'cloud'
+                ? 'Connected to external sync URL'
+                : 'Run npm run dev or add Cloud URL'}
           </div>
         </div>
 
@@ -579,7 +636,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 ].map((k) => (
                   <div
                     key={k.label}
-                    className="rounded-3xl border border-sand-200 bg-white p-5 shadow-card"
+                    className="hover-lift rounded-3xl border border-sand-200 bg-white p-5 shadow-card"
                   >
                     <div className="text-[11px] font-bold uppercase tracking-wider text-ink-400">
                       {k.label}
@@ -601,18 +658,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <AreaChart data={chatVolumeSeries}>
                         <defs>
                           <linearGradient id="chatGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#4F46E5" stopOpacity={0.32} />
-                            <stop offset="100%" stopColor="#F43F5E" stopOpacity={0.03} />
+                            <stop offset="0%" stopColor="#10B981" stopOpacity={0.35} />
+                            <stop offset="100%" stopColor="#FF6B2C" stopOpacity={0.04} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#DDE1EE" />
-                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#505574' }} />
-                        <YAxis tick={{ fontSize: 11, fill: '#505574' }} />
-                        <Tooltip />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#243242" />
+                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                        <Tooltip contentStyle={{ backgroundColor: '#111822', borderColor: '#243242', borderRadius: 12, color: '#F5F8FC' }} />
                         <Area
                           type="monotone"
                           dataKey="queries"
-                          stroke="#4F46E5"
+                          stroke="#10B981"
                           strokeWidth={2.5}
                           fill="url(#chatGrad)"
                         />
@@ -633,12 +690,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           Budget: g.budgetPool,
                         }))}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#DDE1EE" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#505574' }} />
-                        <YAxis tick={{ fontSize: 11, fill: '#505574' }} />
-                        <Tooltip formatter={(val: number) => money(val)} />
-                        <Bar dataKey="Spent" fill="#F43F5E" radius={[6, 6, 0, 0]} />
-                        <Bar dataKey="Budget" fill="#C7D2FE" radius={[6, 6, 0, 0]} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#243242" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#9EB0C6' }} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#111822', borderColor: '#243242', borderRadius: 12, color: '#F5F8FC' }}
+                          formatter={(val: number) => money(val)}
+                        />
+                        <Bar dataKey="Spent" fill="#FF6B2C" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="Budget" fill="#126352" radius={[6, 6, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -666,7 +726,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {state.activityFeed.slice(0, 5).map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sand-50 px-4 py-2.5 text-xs"
+                      className="hover-glow-row flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-transparent bg-sand-50 px-4 py-2.5 text-xs"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${eventToneClass(ev.type)}`}>
@@ -1144,7 +1204,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               {/* Embedded Live Admin Bot Test Sandbox */}
               <div className="flex h-[680px] flex-col overflow-hidden rounded-3xl border border-sand-200 bg-white shadow-card xl:sticky xl:top-20">
-                <div className="flex items-center justify-between bg-gradient-to-r from-tealbrand-900 to-tealbrand-700 px-5 py-4 text-white">
+                <div className="flex items-center justify-between bg-gradient-to-r from-[#060A0F] to-[#0B2B25] px-5 py-4 text-white">
                   <div className="flex items-center gap-2.5">
                     <Sparkles className="h-5 w-5 text-saffron-400" />
                     <div>
@@ -1730,6 +1790,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   >
                     <RefreshCcw className="h-3.5 w-3.5" /> Reset Demo
                   </button>
+                </div>
+
+                <div className="rounded-2xl border border-tealbrand-200 bg-tealbrand-50/70 p-3.5 text-[11px] leading-relaxed text-ink-600">
+                  <strong className="text-tealbrand-500">Cross-Device Cloud Sync URL (Optional):</strong>{' '}
+                  On your local Wi-Fi server (`npm run dev`), mobile &amp; PC sync automatically via{' '}
+                  <code>/api/sync</code>. If you deploy publicly on Vercel/Netlify, paste a REST JSON
+                  endpoint (e.g. Firebase Realtime DB <code>.json</code> URL) here to sync globally:
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      placeholder="https://your-project-default-rtdb.firebaseio.com/yatra.json"
+                      value={cloudDraft}
+                      onChange={(e) => setCloudDraft(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-sand-200 bg-sand-50 px-3 py-1.5 text-xs outline-none focus:border-tealbrand-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetCloudSyncUrl(cloudDraft);
+                        onNotify(cloudDraft.trim() ? 'Cloud Sync URL saved!' : 'Switched back to built-in /api/sync.');
+                      }}
+                      className="btn-indigo rounded-xl px-3 py-1.5 text-xs font-bold"
+                    >
+                      Save
+                    </button>
+                  </div>
                 </div>
 
                 <div className="rounded-2xl border border-saffron-100 bg-saffron-50/70 p-3.5 text-[11px] leading-relaxed text-ink-600">

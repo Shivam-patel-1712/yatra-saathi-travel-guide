@@ -4,43 +4,45 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Redesigned "Sunset Aurora" canvas & neutral tokens
+        // Brand-new High-Contrast Dark Luxury "Obsidian × Emerald × Solar Amber" theme
+        // Base canvas & elevated surfaces (re-mapped cleanly across existing semantic tokens)
         sand: {
-          50: '#F6F7FB',
-          100: '#ECEEF6',
-          200: '#DDE1EE',
-          300: '#C4CADD',
+          50: '#090D12',   // Deep obsidian canvas
+          100: '#141D28',  // Elevated subtle surface
+          200: '#243242',  // Crisp hairline border / divider
+          300: '#37495E',  // Stronger hover border
         },
-        // Remapped to Deep Twilight Indigo for sleek, vibrant travel luxury
+        // Primary cool brand accent: Vivid Emerald
         tealbrand: {
-          50: '#EEF2FF',
-          100: '#E0E7FF',
-          200: '#C7D2FE',
-          500: '#4F46E5',
-          600: '#4338CA',
-          700: '#312E81',
-          800: '#252164',
-          900: '#0F0E26',
+          50: '#0B2B25',
+          100: '#0E3F35',
+          200: '#126352',
+          500: '#10B981',  // Luminous Emerald
+          600: '#059669',
+          700: '#047857',
+          800: '#065F46',
+          900: '#060A0F',  // Command-center obsidian
         },
-        // Remapped to Sunset Coral-Rose accent for warm energy & high contrast
+        // Primary warm energy accent: Electric Solar Orange / Amber
         saffron: {
-          50: '#FFF1F2',
-          100: '#FFE4E6',
-          200: '#FECDD3',
-          400: '#FB7185',
-          500: '#F43F5E',
-          600: '#E11D48',
+          50: '#2A180E',
+          100: '#3E2212',
+          200: '#6A3617',
+          400: '#FB923C',
+          500: '#FF6B2C',  // Electric Tangerine
+          600: '#EA580C',
         },
-        aurora: {
-          sky: '#0EA5E9',
-          amber: '#F59E0B',
-          emerald: '#10B981',
-          violet: '#7C3AED',
-        },
+        // Crisp high-contrast ink tokens for dark luxury legibility (WCAG AA+)
         ink: {
-          900: '#12132A',
-          600: '#505574',
-          400: '#858AA6',
+          900: '#F5F8FC',  // Crisp primary text (>15:1 contrast)
+          600: '#9EB0C6',  // Clean secondary text (>7:1 contrast)
+          400: '#6E829A',  // Muted meta labels
+        },
+        // White token override is NOT done — we style surfaces directly with clean dark classes below!
+        surface: {
+          card: '#111822',
+          raised: '#17212E',
+          glass: 'rgba(17, 24, 34, 0.78)',
         },
       },
       fontFamily: {
@@ -48,14 +50,14 @@ export default {
         display: ['"Fraunces"', 'Georgia', 'serif'],
       },
       boxShadow: {
-        card: '0 1px 2px rgba(18, 19, 42, 0.04), 0 10px 28px -14px rgba(49, 46, 129, 0.16)',
-        elevated: '0 18px 42px -16px rgba(15, 14, 38, 0.28)',
-        glow: '0 8px 24px -6px rgba(244, 63, 94, 0.38)',
-        indigoGlow: '0 10px 26px -8px rgba(79, 70, 229, 0.38)',
+        card: '0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 40px -20px rgba(0, 0, 0, 0.75)',
+        elevated: '0 24px 60px -18px rgba(0, 0, 0, 0.85)',
+        glow: '0 10px 30px -8px rgba(255, 107, 44, 0.5)',
+        emeraldGlow: '0 10px 30px -8px rgba(16, 185, 129, 0.45)',
       },
       keyframes: {
         fadeUp: {
-          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '0%': { opacity: '0', transform: 'translateY(10px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         pulseDot: {
@@ -64,11 +66,15 @@ export default {
         },
         floatSlow: {
           '0%, 100%': { transform: 'translateY(0px)' },
-          '50%': { transform: 'translateY(-4px)' },
+          '50%': { transform: 'translateY(-5px)' },
+        },
+        shimmer: {
+          '0%': { transform: 'translateX(-120%)' },
+          '100%': { transform: 'translateX(120%)' },
         },
       },
       animation: {
-        fadeUp: 'fadeUp 0.28s ease-out both',
+        fadeUp: 'fadeUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both',
         pulseDot: 'pulseDot 1.2s infinite ease-in-out',
         floatSlow: 'floatSlow 4s ease-in-out infinite',
       },
